@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Rust / Cargo
+/target/
+
+# Build & temporary artifacts
+/build/
+/dist/
+*.tar.gz
+.DS_Store
