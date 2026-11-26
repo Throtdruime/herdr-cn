@@ -1,3 +1,9 @@
+## Project context
+
+- **Domain terms & ADRs**: Read `GLOSSARY.md` and `docs/adr/` before designing interfaces, writing tests, or naming symbols.
+- **Dictionary translation & maintenance**: Whenever creating, editing, or auditing any **Host Dictionary** (`dicts/host.toml`) or **Agent Dictionary** (`dicts/<agent>.toml`), load and follow `.agents/skills/translate-dict/SKILL.md` in full before writing entries.
+- **Dictionary static gate**: Validate any dictionary change with `python3 scripts/check_dicts.py <path-or-dir>` (defaults to `dicts/`).
+
 ## Agent skills
 
 ### Issue tracker
