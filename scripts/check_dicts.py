@@ -34,29 +34,32 @@ def _has_newline(text: str) -> bool:
 
 
 def _is_http_url(value: Any) -> bool:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return False
     parsed = urlparse(value)
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
-def _validate_meta(path: Path, data: dict[str, Any]) -> list[str]:
+def _validate_meta(path: Path, data: dict[str, Any]) -> tuple[str | None, list[str]]:
     errors: list[str] = []
     meta = data.get("meta")
     if not isinstance(meta, dict):
-        return [f"{path}: [meta] section is required"]
+        return None, [f"{path}: [meta] section is required"]
 
     kind = meta.get("kind")
     if kind not in VALID_KINDS:
         errors.append(f"{path}: [meta].kind must be one of {sorted(VALID_KINDS)}, got {kind!r}")
+        valid_kind: str | None = None
+    else:
+        valid_kind = kind
 
     target = meta.get("target")
     if not isinstance(target, str) or not TARGET_RE.match(target):
         errors.append(f"{path}: [meta].target must be a lowercase identifier, got {target!r}")
-    elif kind == "host" and target != "herdr":
+    elif valid_kind == "host" and target != "herdr":
         errors.append(f"{path}: [meta].target must be 'herdr' when kind='host', got {target!r}")
 
-    if kind == "host":
+    if valid_kind == "host":
         upstream_version = meta.get("upstream_version")
         if not isinstance(upstream_version, str) or not upstream_version.strip():
             errors.append(f"{path}: [meta].upstream_version is required for host dictionary")
@@ -80,17 +83,48 @@ def _validate_meta(path: Path, data: dict[str, Any]) -> list[str]:
         except ValueError:
             errors.append(f"{path}: [meta].verified_at is not a valid calendar date: {verified_at!r}")
 
+    return valid_kind, errors
+
+
+def _validate_optional_single_line(
+    path: Path,
+    label: str,
+    entry: dict[str, Any],
+    field: str,
+    *,
+    min_cols: int | None = None,
+    max_cols: int | None = None,
+    range_hint: str = "",
+) -> list[str]:
+    value = entry.get(field, "")
+    if not isinstance(value, str):
+        return [f"{path}: {label}.{field} must be a string"]
+    if value == "":
+        return []
+    if not value.strip():
+        return [f"{path}: {label}.{field} must be empty or non-whitespace"]
+
+    errors: list[str] = []
+    if _has_newline(value):
+        errors.append(f"{path}: {label}.{field} must be single-line")
+
+    cols = display_width(value)
+    if min_cols is not None and max_cols is not None and not (min_cols <= cols <= max_cols):
+        errors.append(
+            f"{path}: {label}.{field} width is {cols} cols (expected {min_cols}..{max_cols} cols{range_hint}): {value!r}"
+        )
+    elif max_cols is not None and min_cols is None and cols > max_cols:
+        errors.append(
+            f"{path}: {label}.{field} width is {cols} cols (expected <= {max_cols} cols): {value!r}"
+        )
     return errors
 
 
-def _validate_entries(path: Path, data: dict[str, Any]) -> list[str]:
+def _validate_entries(path: Path, data: dict[str, Any], kind: str | None) -> list[str]:
     errors: list[str] = []
     entries = data.get("entries")
     if not isinstance(entries, list) or len(entries) == 0:
         return [f"{path}: [[entries]] must be a non-empty array of tables"]
-
-    meta = data.get("meta")
-    kind = meta.get("kind") if isinstance(meta, dict) else None
 
     seen_keys: dict[str, int] = {}
     for idx, entry in enumerate(entries, start=1):
@@ -135,35 +169,27 @@ def _validate_entries(path: Path, data: dict[str, Any]) -> list[str]:
                     f"{path}: {label}.zh width is {zh_cols} cols (expected {ZH_MIN_COLS}..{ZH_MAX_COLS} cols / 4..10 汉字宽): {zh!r}"
                 )
 
-        detail = entry.get("detail", "")
-        if not isinstance(detail, str):
-            errors.append(f"{path}: {label}.detail must be a string")
-        elif detail:
-            if _has_newline(detail):
-                errors.append(f"{path}: {label}.detail must be single-line")
-            detail_cols = display_width(detail)
-            if not (DETAIL_MIN_COLS <= detail_cols <= DETAIL_MAX_COLS):
-                errors.append(
-                    f"{path}: {label}.detail width is {detail_cols} cols (expected {DETAIL_MIN_COLS}..{DETAIL_MAX_COLS} cols / 12..28 汉字宽): {detail!r}"
-                )
-
-        usage = entry.get("usage", "")
-        if not isinstance(usage, str):
-            errors.append(f"{path}: {label}.usage must be a string")
-        elif usage:
-            if _has_newline(usage):
-                errors.append(f"{path}: {label}.usage must be single-line")
-            usage_cols = display_width(usage)
-            if usage_cols > USAGE_MAX_COLS:
-                errors.append(
-                    f"{path}: {label}.usage width is {usage_cols} cols (expected <= {USAGE_MAX_COLS} cols): {usage!r}"
-                )
-
-        en_desc_prefix = entry.get("en_desc_prefix", "")
-        if not isinstance(en_desc_prefix, str):
-            errors.append(f"{path}: {label}.en_desc_prefix must be a string")
-        elif en_desc_prefix and _has_newline(en_desc_prefix):
-            errors.append(f"{path}: {label}.en_desc_prefix must be single-line")
+        errors.extend(
+            _validate_optional_single_line(
+                path,
+                label,
+                entry,
+                "detail",
+                min_cols=DETAIL_MIN_COLS,
+                max_cols=DETAIL_MAX_COLS,
+                range_hint=" / 12..28 汉字宽",
+            )
+        )
+        errors.extend(
+            _validate_optional_single_line(
+                path,
+                label,
+                entry,
+                "usage",
+                max_cols=USAGE_MAX_COLS,
+            )
+        )
+        errors.extend(_validate_optional_single_line(path, label, entry, "en_desc_prefix"))
 
     return errors
 
@@ -177,8 +203,8 @@ def validate_dictionary_file(path: Path) -> list[str]:
     except tomllib.TOMLDecodeError as exc:
         return [f"{path}: invalid TOML syntax: {exc}"]
 
-    errors = _validate_meta(path, data)
-    errors.extend(_validate_entries(path, data))
+    kind, errors = _validate_meta(path, data)
+    errors.extend(_validate_entries(path, data, kind))
     return errors
 
 

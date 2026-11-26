@@ -17,15 +17,35 @@ def run_gate(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-VALID_HOST_DICT = """\
-[meta]
-kind = "host"
-target = "herdr"
-upstream_version = "v0.9.5"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
+def build_dict_toml(
+    *,
+    kind: str = "agent",
+    target: str = "agy",
+    entries_body: str = '[[entries]]\nen = "/exit"\nzh = "退出当前程序"\n',
+    upstream_version: str | None = None,
+    en_doc_url: str | None = "https://example.com/en",
+    zh_doc_url: str | None = "https://example.com/zh",
+    verified_at: str | None = "2026-11-26",
+) -> str:
+    lines = ["[meta]", f'kind = "{kind}"', f'target = "{target}"']
+    if upstream_version is not None:
+        lines.append(f'upstream_version = "{upstream_version}"')
+    if en_doc_url is not None:
+        lines.append(f'en_doc_url = "{en_doc_url}"')
+    if zh_doc_url is not None:
+        lines.append(f'zh_doc_url = "{zh_doc_url}"')
+    if verified_at is not None:
+        lines.append(f'verified_at = "{verified_at}"')
+    return "\n".join(lines) + "\n\n" + entries_body
 
+
+VALID_HOST_DICT = build_dict_toml(
+    kind="host",
+    target="herdr",
+    upstream_version="v0.9.5",
+    en_doc_url="https://herdr.dev/docs/",
+    zh_doc_url="https://herdr.dev/zh-cn/docs/",
+    entries_body="""\
 [[entries]]
 en = "Blocked"
 zh = "等待人工确认"
@@ -37,16 +57,15 @@ en = "New Worktree"
 zh = "新建 Git Worktree"
 detail = "基于新分支创建独立工作目录，便于多任务并行开发"
 usage = "prefix+shift+g"
-"""
+""",
+)
 
-VALID_AGENT_DICT = """\
-[meta]
-kind = "agent"
-target = "agy"
-en_doc_url = "https://antigravity.google/docs/cli/reference.md"
-zh_doc_url = "https://antigravity.google/docs/cli/"
-verified_at = "2026-11-26"
-
+VALID_AGENT_DICT = build_dict_toml(
+    kind="agent",
+    target="agy",
+    en_doc_url="https://antigravity.google/docs/cli/reference.md",
+    zh_doc_url="https://antigravity.google/docs/cli/",
+    entries_body="""\
 [[entries]]
 en = "/add-dir"
 en_desc_prefix = "Add a directory to the workspace"
@@ -67,10 +86,20 @@ en_desc_prefix = "Exit the CLI"
 zh = "退出当前程序"
 detail = ""
 usage = "/exit"
-"""
+""",
+)
 
 
 class TestDictStaticGate(unittest.TestCase):
+    def assert_gate_fails(self, tmp: str, filename: str, content: str, expected_hint: str) -> None:
+        path = Path(tmp) / filename
+        path.write_text(content, encoding="utf-8")
+        result = run_gate(str(path))
+        combined = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, msg=f"{filename} should fail")
+        self.assertIn(path.name, combined)
+        self.assertIn(expected_hint, combined)
+
     def test_valid_host_and_agent_dictionaries_pass_with_zero_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             host_path = Path(tmp) / "host.toml"
@@ -79,128 +108,34 @@ class TestDictStaticGate(unittest.TestCase):
             agent_path.write_text(VALID_AGENT_DICT, encoding="utf-8")
 
             result = run_gate(str(host_path), str(agent_path))
-
-            self.assertEqual(
-                result.returncode,
-                0,
-                msg=f"expected exit 0, got {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}",
-            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
 
     def test_missing_or_invalid_header_metadata_fails_with_diagnostics(self) -> None:
         cases = [
-            (
-                "missing_en_doc_url",
-                """\
-[meta]
-kind = "agent"
-target = "codex"
-zh_doc_url = "none"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "/exit"
-zh = "退出当前程序"
-""",
-                "en_doc_url",
-            ),
-            (
-                "invalid_zh_doc_url",
-                """\
-[meta]
-kind = "agent"
-target = "codex"
-en_doc_url = "https://github.com/openai/codex"
-zh_doc_url = "not-a-url"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "/exit"
-zh = "退出当前程序"
-""",
-                "zh_doc_url",
-            ),
-            (
-                "invalid_verified_at",
-                """\
-[meta]
-kind = "agent"
-target = "codex"
-en_doc_url = "https://github.com/openai/codex"
-zh_doc_url = "none"
-verified_at = "2026/11/26"
-
-[[entries]]
-en = "/exit"
-zh = "退出当前程序"
-""",
-                "verified_at",
-            ),
+            ("missing_en_doc_url", build_dict_toml(en_doc_url=None, zh_doc_url="none"), "en_doc_url"),
+            ("url_with_whitespace", build_dict_toml(en_doc_url="https://example.com/a b"), "en_doc_url"),
+            ("invalid_zh_doc_url", build_dict_toml(zh_doc_url="not-a-url"), "zh_doc_url"),
+            ("invalid_verified_at", build_dict_toml(verified_at="2026/11/26"), "verified_at"),
             (
                 "host_missing_upstream_version",
-                """\
-[meta]
-kind = "host"
-target = "herdr"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "Blocked"
-zh = "等待人工确认"
-""",
+                build_dict_toml(
+                    kind="host",
+                    target="herdr",
+                    entries_body='[[entries]]\nen = "Blocked"\nzh = "等待人工确认"\n',
+                ),
                 "upstream_version",
             ),
-            (
-                "invalid_kind",
-                """\
-[meta]
-kind = "plugin"
-target = "foo"
-en_doc_url = "https://example.com/en"
-zh_doc_url = "https://example.com/zh"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "/foo"
-zh = "测试插件命令"
-""",
-                "kind",
-            ),
-            (
-                "malformed_toml",
-                """\
-[meta
-kind = "host"
-""",
-                "TOML",
-            ),
+            ("invalid_kind", build_dict_toml(kind="plugin", target="foo"), "kind"),
+            ("malformed_toml", '[meta\nkind = "host"\n', "TOML"),
         ]
 
         with tempfile.TemporaryDirectory() as tmp:
             for name, content, expected_hint in cases:
                 with self.subTest(case=name):
-                    path = Path(tmp) / f"{name}.toml"
-                    path.write_text(content, encoding="utf-8")
-                    result = run_gate(str(path))
-                    combined = result.stdout + result.stderr
-                    self.assertNotEqual(result.returncode, 0, msg=f"{name} should fail")
-                    self.assertIn(path.name, combined)
-                    self.assertIn(expected_hint, combined)
+                    self.assert_gate_fails(tmp, f"{name}.toml", content, expected_hint)
 
     def test_agent_dictionary_allows_none_zh_doc_url(self) -> None:
-        content = """\
-[meta]
-kind = "agent"
-target = "codex"
-en_doc_url = "https://github.com/openai/codex"
-zh_doc_url = "none"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "/exit"
-zh = "退出当前程序"
-"""
+        content = build_dict_toml(target="codex", zh_doc_url="none")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "codex.toml"
             path.write_text(content, encoding="utf-8")
@@ -209,70 +144,20 @@ zh = "退出当前程序"
 
     def test_missing_required_fields_and_duplicate_trigger_keys_fail(self) -> None:
         cases = [
-            (
-                "missing_entries",
-                """\
-[meta]
-kind = "host"
-target = "herdr"
-upstream_version = "v0.9.5"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
-""",
-                "entries",
-            ),
-            (
-                "missing_zh",
-                """\
-[meta]
-kind = "host"
-target = "herdr"
-upstream_version = "v0.9.5"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "Blocked"
-""",
-                "zh",
-            ),
-            (
-                "missing_en",
-                """\
-[meta]
-kind = "host"
-target = "herdr"
-upstream_version = "v0.9.5"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
-
-[[entries]]
-zh = "等待人工确认"
-""",
-                "en",
-            ),
+            ("missing_entries", build_dict_toml(entries_body=""), "entries"),
+            ("missing_zh", build_dict_toml(entries_body='[[entries]]\nen = "/exit"\n'), "zh"),
+            ("missing_en", build_dict_toml(entries_body='[[entries]]\nzh = "退出当前程序"\n'), "en"),
             (
                 "duplicate_trigger_key",
-                """\
-[meta]
-kind = "host"
-target = "herdr"
-upstream_version = "v0.9.5"
-en_doc_url = "https://herdr.dev/docs/"
-zh_doc_url = "https://herdr.dev/zh-cn/docs/"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = "Blocked"
-zh = "等待人工确认"
-
-[[entries]]
-en = "Blocked"
-zh = "等待用户回复"
-""",
+                build_dict_toml(
+                    kind="host",
+                    target="herdr",
+                    upstream_version="v0.9.5",
+                    entries_body=(
+                        '[[entries]]\nen = "Blocked"\nzh = "等待人工确认"\n\n'
+                        '[[entries]]\nen = "Blocked"\nzh = "等待用户回复"\n'
+                    ),
+                ),
                 "Blocked",
             ),
         ]
@@ -280,78 +165,33 @@ zh = "等待用户回复"
         with tempfile.TemporaryDirectory() as tmp:
             for name, content, expected_hint in cases:
                 with self.subTest(case=name):
-                    path = Path(tmp) / f"{name}.toml"
-                    path.write_text(content, encoding="utf-8")
-                    result = run_gate(str(path))
-                    combined = result.stdout + result.stderr
-                    self.assertNotEqual(result.returncode, 0, msg=f"{name} should fail")
-                    self.assertIn(path.name, combined)
-                    self.assertIn(expected_hint, combined)
+                    self.assert_gate_fails(tmp, f"{name}.toml", content, expected_hint)
 
     def test_invalid_slash_command_format_in_agent_dictionary_fails(self) -> None:
-        bad_commands = [
-            "compact",
-            "/",
-            "/model/config",
-            "/add dir",
-            " /exit",
-            "/exit ",
-        ]
+        bad_commands = ["compact", "/", "/model/config", "/add dir", " /exit", "/exit "]
         with tempfile.TemporaryDirectory() as tmp:
             for idx, bad_cmd in enumerate(bad_commands):
                 with self.subTest(en=bad_cmd):
-                    content = f"""\
-[meta]
-kind = "agent"
-target = "claude"
-en_doc_url = "https://code.claude.com/docs/en/"
-zh_doc_url = "https://code.claude.com/docs/zh-CN/"
-verified_at = "2026-11-26"
-
-[[entries]]
-en = {bad_cmd!r}
-zh = "测试非法命令"
-"""
-                    path = Path(tmp) / f"bad_slash_{idx}.toml"
-                    path.write_text(content, encoding="utf-8")
-                    result = run_gate(str(path))
-                    combined = result.stdout + result.stderr
-                    self.assertNotEqual(result.returncode, 0, msg=f"{bad_cmd!r} should fail")
-                    self.assertIn(path.name, combined)
-                    self.assertIn(bad_cmd, combined)
+                    content = build_dict_toml(
+                        target="claude",
+                        entries_body=f'[[entries]]\nen = {bad_cmd!r}\nzh = "测试非法命令"\n',
+                    )
+                    self.assert_gate_fails(tmp, f"bad_slash_{idx}.toml", content, bad_cmd)
 
     def test_single_line_width_and_style_constraints_fail(self) -> None:
         cases = [
-            (
-                "zh_too_short",
-                'en = "/exit"\nzh = "退出"',
-                "zh",
-            ),
-            (
-                "zh_too_long",
-                'en = "/compact"\nzh = "把早期对话全部压缩成摘要释放上下文"',
-                "zh",
-            ),
-            (
-                "zh_without_chinese",
-                'en = "Worktree"\nzh = "Git Worktree"',
-                "zh",
-            ),
-            (
-                "zh_trailing_period",
-                'en = "/exit"\nzh = "退出当前程序。"',
-                "zh",
-            ),
-            (
-                "detail_too_short",
-                'en = "/compact"\nzh = "压缩对话上下文"\ndetail = "释放上下文空间"',
-                "detail",
-            ),
+            ("zh_too_short", 'en = "/exit"\nzh = "退出"', "zh"),
+            ("zh_too_long", 'en = "/compact"\nzh = "把早期对话全部压缩成摘要释放上下文"', "zh"),
+            ("zh_without_chinese", 'en = "Worktree"\nzh = "Git Worktree"', "zh"),
+            ("zh_trailing_period", 'en = "/exit"\nzh = "退出当前程序。"', "zh"),
+            ("detail_too_short", 'en = "/compact"\nzh = "压缩对话上下文"\ndetail = "释放上下文空间"', "detail"),
             (
                 "detail_too_long",
                 'en = "/compact"\nzh = "压缩对话上下文"\ndetail = "将早期对话内容全部归纳整理为结构化摘要以释放宝贵的模型上下文空间并保留全部关键决策"',
                 "detail",
             ),
+            ("detail_whitespace_only", 'en = "/exit"\nzh = "退出当前程序"\ndetail = "                        "', "detail"),
+            ("usage_whitespace_only", 'en = "/exit"\nzh = "退出当前程序"\nusage = "   "', "usage"),
             (
                 "usage_exceeds_25_cols",
                 'en = "/add-dir"\nzh = "向工作区添加目录"\nusage = "/add-dir <超长路径参数说明超过限制>"',
@@ -367,27 +207,14 @@ zh = "测试非法命令"
         with tempfile.TemporaryDirectory() as tmp:
             for name, entry_body, expected_field in cases:
                 with self.subTest(case=name):
-                    kind = "host" if name == "zh_without_chinese" else "agent"
-                    target = "herdr" if kind == "host" else "agy"
-                    version_line = 'upstream_version = "v0.9.5"\n' if kind == "host" else ""
-                    content = (
-                        "[meta]\n"
-                        f'kind = "{kind}"\n'
-                        f'target = "{target}"\n'
-                        f"{version_line}"
-                        'en_doc_url = "https://example.com/en"\n'
-                        'zh_doc_url = "https://example.com/zh"\n'
-                        'verified_at = "2026-11-26"\n\n'
-                        "[[entries]]\n"
-                        f"{entry_body}\n"
+                    is_host = name == "zh_without_chinese"
+                    content = build_dict_toml(
+                        kind="host" if is_host else "agent",
+                        target="herdr" if is_host else "agy",
+                        upstream_version="v0.9.5" if is_host else None,
+                        entries_body=f"[[entries]]\n{entry_body}\n",
                     )
-                    path = Path(tmp) / f"{name}.toml"
-                    path.write_text(content, encoding="utf-8")
-                    result = run_gate(str(path))
-                    combined = result.stdout + result.stderr
-                    self.assertNotEqual(result.returncode, 0, msg=f"{name} should fail")
-                    self.assertIn(path.name, combined)
-                    self.assertIn(expected_field, combined)
+                    self.assert_gate_fails(tmp, f"{name}.toml", content, expected_field)
 
     def test_directory_scanning_and_missing_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
