@@ -1,9 +1,19 @@
+mod config;
 mod dict;
+mod sync;
 mod width;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+pub use config::{
+    CONFIG_FILENAME, DEFAULT_SYNC_BASE_URL, DEFAULT_SYNC_KEY, DEFAULT_TOGGLE_KEY, HoverConfig,
+    HoverMode, default_config_dir, default_config_path, default_dict_dir,
+};
 use dict::{AgentTarget, HoverEntry, LoadedDictionaries, load_dictionaries_from_dir};
+pub use sync::{
+    MANIFEST_FILENAME, RemoteFetcher, SyncReport, SystemHttpFetcher, run_sync_cli,
+    run_sync_cli_with, sync_dictionaries_to_dir,
+};
 pub use width::{char_display_cols, display_width};
 
 const SEPARATOR: &str = " ｜ ";
@@ -234,6 +244,7 @@ pub struct HitSpan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameHoverOutput {
+    pub bar_height: u16,
     pub bar_text: String,
     pub hit_span: Option<HitSpan>,
     pub matched_key: Option<String>,
@@ -241,14 +252,98 @@ pub struct FrameHoverOutput {
 
 #[derive(Debug, Clone)]
 pub struct HoverEngine {
+    config_path: Option<PathBuf>,
+    dict_dir: PathBuf,
+    config: HoverConfig,
     dicts: LoadedDictionaries,
 }
 
 impl HoverEngine {
+    pub fn new(config_path: PathBuf, dict_dir: PathBuf) -> Self {
+        let config = HoverConfig::load(&config_path);
+        let dicts = load_dictionaries_from_dir(&dict_dir);
+        Self {
+            config_path: Some(config_path),
+            dict_dir,
+            config,
+            dicts,
+        }
+    }
+
+    pub fn load_default() -> Self {
+        Self::new(default_config_path(), default_dict_dir())
+    }
+
     pub fn load_from_dir(dict_dir: &Path) -> Self {
         Self {
+            config_path: None,
+            dict_dir: dict_dir.to_path_buf(),
+            config: HoverConfig::default(),
             dicts: load_dictionaries_from_dir(dict_dir),
         }
+    }
+
+    pub fn config(&self) -> &HoverConfig {
+        &self.config
+    }
+
+    pub fn mode(&self) -> HoverMode {
+        self.config.mode()
+    }
+
+    pub fn bar_height(&self) -> u16 {
+        self.mode().bar_height()
+    }
+
+    pub fn set_mode(&mut self, mode: HoverMode) -> Result<(), String> {
+        let prev = self.config.mode();
+        self.config.set_mode(mode);
+        if let Some(path) = &self.config_path {
+            if let Err(err) = self.config.save(path) {
+                self.config.set_mode(prev);
+                return Err(err);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn cycle_mode(&mut self) -> Result<HoverMode, String> {
+        let next = self.mode().cycle();
+        self.set_mode(next)?;
+        Ok(next)
+    }
+
+    pub fn matches_toggle_key(&self, key: &str) -> bool {
+        self.config.toggle_key == key
+    }
+
+    pub fn matches_sync_key(&self, key: &str) -> bool {
+        self.config.sync_key == key
+    }
+
+    pub fn reload_dictionaries(&mut self) {
+        self.dicts = load_dictionaries_from_dir(&self.dict_dir);
+    }
+
+    pub fn sync_dictionaries(&mut self) -> Result<SyncReport, String> {
+        let fetcher = SystemHttpFetcher;
+        self.sync_dictionaries_with(&fetcher)
+    }
+
+    pub fn sync_dictionaries_with<F: RemoteFetcher>(
+        &mut self,
+        fetcher: &F,
+    ) -> Result<SyncReport, String> {
+        if let Some(path) = &self.config_path {
+            if path.exists() {
+                let latest = HoverConfig::load(path);
+                self.config.sync_base_url = latest.sync_base_url;
+            }
+        }
+        let base_url = self.config.effective_sync_base_url().to_string();
+        let report = sync_dictionaries_to_dir(&base_url, &self.dict_dir, fetcher)?;
+        self.reload_dictionaries();
+        Ok(report)
     }
 
     pub fn has_dictionaries(&self) -> bool {
@@ -262,8 +357,20 @@ impl HoverEngine {
         mouse_row: u16,
         bar_cols: u16,
     ) -> FrameHoverOutput {
+        let mode = self.mode();
+        if !mode.is_active() {
+            return FrameHoverOutput {
+                bar_height: 0,
+                bar_text: String::new(),
+                hit_span: None,
+                matched_key: None,
+            };
+        }
+
+        let bar_height = mode.bar_height();
         if bar_cols == 0 {
             return FrameHoverOutput {
+                bar_height,
                 bar_text: String::new(),
                 hit_span: None,
                 matched_key: None,
@@ -272,51 +379,50 @@ impl HoverEngine {
 
         if !self.has_dictionaries() {
             return FrameHoverOutput {
+                bar_height,
                 bar_text: format_empty_dict_bar(bar_cols),
                 hit_span: None,
                 matched_key: None,
             };
         }
 
+        let idle_output = || FrameHoverOutput {
+            bar_height,
+            bar_text: truncate_to_cols(mode.status_label(), bar_cols as usize),
+            hit_span: None,
+            matched_key: None,
+        };
+
         if mouse_col >= frame.cols() || mouse_row >= frame.rows() {
-            return FrameHoverOutput {
-                bar_text: String::new(),
-                hit_span: None,
-                matched_key: None,
-            };
+            return idle_output();
         }
 
         let (zone, zone_start_col, zone_end_col) =
             frame.resolve_zone_and_col_bounds(mouse_col, mouse_row);
 
         let candidates = match zone {
-            MatchZone::Host => self.dicts.host_entries(),
-            MatchZone::Pane { agent: Some(agent) } => self.dicts.agent_entries(agent),
-            MatchZone::Pane { agent: None } => &[],
+            MatchZone::Host if mode.host_enabled => self.dicts.host_entries(),
+            MatchZone::Pane { agent: Some(agent) } if mode.agent_enabled => {
+                self.dicts.agent_entries(agent)
+            }
+            MatchZone::Host | MatchZone::Pane { .. } => &[],
         };
 
         if candidates.is_empty() || zone_start_col >= zone_end_col {
-            return FrameHoverOutput {
-                bar_text: String::new(),
-                hit_span: None,
-                matched_key: None,
-            };
+            return idle_output();
         }
 
         let slice = frame.extract_row_slice(mouse_row, zone_start_col, zone_end_col);
         if let Some((entry, span)) = match_row_slice(&slice, mouse_row, mouse_col, candidates) {
             return FrameHoverOutput {
+                bar_height,
                 bar_text: format_hover_bar(entry, bar_cols),
                 hit_span: Some(span),
                 matched_key: Some(entry.en.clone()),
             };
         }
 
-        FrameHoverOutput {
-            bar_text: String::new(),
-            hit_span: None,
-            matched_key: None,
-        }
+        idle_output()
     }
 }
 

@@ -135,6 +135,16 @@ enum Section {
     Other,
 }
 
+pub(crate) fn validate_dictionary_toml(content: &str) -> Result<usize, String> {
+    let Some((_, _, entries)) = parse_dictionary_toml(content) else {
+        return Err("invalid dictionary TOML schema or [meta] section".to_string());
+    };
+    if entries.is_empty() {
+        return Err("dictionary contains no valid [[entries]]".to_string());
+    }
+    Ok(entries.len())
+}
+
 fn parse_dictionary_toml(content: &str) -> Option<(DictKind, String, Vec<HoverEntry>)> {
     let mut parser = TomlScanner::new(content);
     let mut section = Section::Root;

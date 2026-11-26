@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hover_cn::{HoverEngine, MatchZone, Rect, ScreenFrame};
@@ -186,15 +188,15 @@ fn match_zone_strictly_isolates_host_and_each_agent_and_prefers_longest_phrase()
     let shorter_hit = engine.evaluate_frame(&frame, 5, 6, 120);
     assert_eq!(shorter_hit.matched_key.as_deref(), Some("Worktree"));
 
-    // 3. Host zone never matches Agent Dictionary slash commands
+    // 3. Host zone never matches Agent Dictionary slash commands (shows idle mode status)
     let host_slash = engine.evaluate_frame(&frame, 4, 8, 120);
     assert_eq!(host_slash.matched_key, None);
-    assert_eq!(host_slash.bar_text, "");
+    assert_eq!(host_slash.bar_text, "悬停译文：宿主+代理");
 
     // 4. agy pane matches agy's /compact, never claude's /compact and never Host's "Blocked"
     let agy_blocked = engine.evaluate_frame(&frame, 32, 3, 120);
     assert_eq!(agy_blocked.matched_key, None);
-    assert_eq!(agy_blocked.bar_text, "");
+    assert_eq!(agy_blocked.bar_text, "悬停译文：宿主+代理");
 
     let agy_compact = engine.evaluate_frame(&frame, 32, 5, 120);
     assert_eq!(agy_compact.matched_key.as_deref(), Some("/compact"));
@@ -719,6 +721,411 @@ zh = "包含换行\n破坏单行"
     for col in 27..50 {
         assert_eq!(engine.evaluate_frame(&frame, col, 9, 100).matched_key, None);
     }
+}
+
+#[test]
+fn personal_config_defaults_to_all_enabled_and_persists_isolated_from_upstream_config() {
+    let temp = TempDir::new("config_isolation");
+    let upstream_config = temp.path.join("config.toml");
+    let upstream_original = "[general]\nprefix = \"ctrl+a\"\n";
+    fs::write(&upstream_config, upstream_original).unwrap();
+
+    let personal_config = temp.path.join(hover_cn::CONFIG_FILENAME);
+    assert_eq!(hover_cn::CONFIG_FILENAME, "herdr-cn.toml");
+    assert!(!personal_config.exists());
+
+    // Missing personal config defaults to both Hover Mode channels enabled
+    let default_cfg = hover_cn::HoverConfig::load(&personal_config);
+    assert_eq!(default_cfg.mode(), hover_cn::HoverMode::all_enabled());
+    assert!(default_cfg.host_enabled);
+    assert!(default_cfg.agent_enabled);
+    assert_eq!(default_cfg.sync_base_url, None);
+    assert!(!personal_config.exists());
+
+    // Saving custom config writes only to herdr-cn.toml and round-trips accurately
+    let mut custom_cfg = default_cfg;
+    custom_cfg.host_enabled = true;
+    custom_cfg.agent_enabled = false;
+    custom_cfg.toggle_key = "H".to_string();
+    custom_cfg.sync_key = "U".to_string();
+    custom_cfg.sync_base_url = Some("https://mirror.example.com/herdr-cn/dicts".to_string());
+    custom_cfg.save(&personal_config).expect("save personal config");
+
+    assert!(personal_config.exists());
+    // Upstream config.toml must remain completely untouched
+    assert_eq!(
+        fs::read_to_string(&upstream_config).unwrap(),
+        upstream_original
+    );
+
+    let reloaded = hover_cn::HoverConfig::load(&personal_config);
+    assert_eq!(reloaded, custom_cfg);
+    assert_eq!(reloaded.mode(), hover_cn::HoverMode::host_only());
+}
+
+#[test]
+fn hover_mode_cycles_four_states_persists_shields_disabled_zone_and_collapses_bar_height() {
+    let temp = TempDir::new("hover_mode_four_states");
+    let config_path = temp.path.join(hover_cn::CONFIG_FILENAME);
+    let dict_dir = temp.path.join("dicts");
+    fs::create_dir_all(&dict_dir).unwrap();
+    write_sample_dictionaries(&dict_dir);
+
+    let mut frame = ScreenFrame::new(100, 12);
+    frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
+    frame.put_str(2, 2, "Blocked");
+    frame.put_str(4, 32, "/compact");
+
+    let mut engine = HoverEngine::new(config_path.clone(), dict_dir.clone());
+
+    // State 1: All enabled (default) -> bar_height = 1, both zones match, idle shows mode status
+    assert_eq!(engine.mode(), hover_cn::HoverMode::all_enabled());
+    assert_eq!(engine.bar_height(), 1);
+    let hit_host = engine.evaluate_frame(&frame, 4, 2, 100);
+    assert_eq!(hit_host.bar_height, 1);
+    assert_eq!(hit_host.matched_key.as_deref(), Some("Blocked"));
+    let hit_agent = engine.evaluate_frame(&frame, 34, 4, 100);
+    assert_eq!(hit_agent.bar_height, 1);
+    assert_eq!(hit_agent.matched_key.as_deref(), Some("/compact"));
+    let idle_all = engine.evaluate_frame(&frame, 0, 0, 100);
+    assert_eq!(idle_all.bar_height, 1);
+    assert_eq!(idle_all.matched_key, None);
+    assert_eq!(idle_all.bar_text, "悬停译文：宿主+代理");
+
+    // State 2: Cycle -> Host only (persisted), Agent zone strictly shielded
+    assert_eq!(
+        engine.cycle_mode().unwrap(),
+        hover_cn::HoverMode::host_only()
+    );
+    assert_eq!(engine.bar_height(), 1);
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 2, 100).matched_key.as_deref(),
+        Some("Blocked")
+    );
+    let shielded_agent = engine.evaluate_frame(&frame, 34, 4, 100);
+    assert_eq!(shielded_agent.bar_height, 1);
+    assert_eq!(shielded_agent.matched_key, None);
+    assert_eq!(shielded_agent.bar_text, "悬停译文：仅宿主");
+    // Reloading a fresh engine restores host_only from herdr-cn.toml
+    let restored = HoverEngine::new(config_path.clone(), dict_dir.clone());
+    assert_eq!(restored.mode(), hover_cn::HoverMode::host_only());
+
+    // State 3: Cycle -> Agent only (persisted), Host zone strictly shielded
+    assert_eq!(
+        engine.cycle_mode().unwrap(),
+        hover_cn::HoverMode::agent_only()
+    );
+    assert_eq!(engine.bar_height(), 1);
+    let shielded_host = engine.evaluate_frame(&frame, 4, 2, 100);
+    assert_eq!(shielded_host.bar_height, 1);
+    assert_eq!(shielded_host.matched_key, None);
+    assert_eq!(shielded_host.bar_text, "悬停译文：仅代理");
+    assert_eq!(
+        engine
+            .evaluate_frame(&frame, 34, 4, 100)
+            .matched_key
+            .as_deref(),
+        Some("/compact")
+    );
+
+    // State 4: Cycle -> All disabled (persisted), bar_height collapses to 0 and bar_text is empty
+    assert_eq!(
+        engine.cycle_mode().unwrap(),
+        hover_cn::HoverMode::all_disabled()
+    );
+    assert_eq!(engine.bar_height(), 0);
+    let off_host = engine.evaluate_frame(&frame, 4, 2, 100);
+    assert_eq!(off_host.bar_height, 0);
+    assert_eq!(off_host.matched_key, None);
+    assert_eq!(off_host.bar_text, "");
+    let off_agent = engine.evaluate_frame(&frame, 34, 4, 100);
+    assert_eq!(off_agent.bar_height, 0);
+    assert_eq!(off_agent.matched_key, None);
+    assert_eq!(off_agent.bar_text, "");
+    // Even with empty dictionaries, all-disabled still collapses height to 0
+    let empty_off = HoverEngine::new(config_path.clone(), temp.path.join("no_dicts"));
+    assert_eq!(empty_off.bar_height(), 0);
+    assert_eq!(empty_off.evaluate_frame(&frame, 4, 2, 100).bar_height, 0);
+    assert_eq!(empty_off.evaluate_frame(&frame, 4, 2, 100).bar_text, "");
+
+    // State 5: Cycle -> wraps back to All enabled (persisted)
+    assert_eq!(
+        engine.cycle_mode().unwrap(),
+        hover_cn::HoverMode::all_enabled()
+    );
+    assert_eq!(engine.bar_height(), 1);
+    assert_eq!(
+        HoverEngine::new(config_path, dict_dir).mode(),
+        hover_cn::HoverMode::all_enabled()
+    );
+}
+
+struct MockRemoteFetcher {
+    responses: HashMap<String, Result<String, String>>,
+    requested_urls: Mutex<Vec<String>>,
+}
+
+impl MockRemoteFetcher {
+    fn new(responses: HashMap<String, Result<String, String>>) -> Self {
+        Self {
+            responses,
+            requested_urls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn requested(&self) -> Vec<String> {
+        self.requested_urls.lock().unwrap().clone()
+    }
+}
+
+impl hover_cn::RemoteFetcher for MockRemoteFetcher {
+    fn fetch_text(&self, url: &str) -> Result<String, String> {
+        self.requested_urls.lock().unwrap().push(url.to_string());
+        match self.responses.get(url) {
+            Some(Ok(body)) => Ok(body.clone()),
+            Some(Err(err)) => Err(err.clone()),
+            None => Err(format!("mock 404 for {url}")),
+        }
+    }
+}
+
+#[test]
+fn remote_sync_supports_default_repo_and_custom_mirror_and_hot_reloads_immediately() {
+    let temp = TempDir::new("remote_sync_ok");
+    let config_path = temp.path.join(hover_cn::CONFIG_FILENAME);
+    let dict_dir = temp.path.join("dicts");
+
+    let mut frame = ScreenFrame::new(100, 12);
+    frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
+    frame.put_str(2, 2, "Blocked");
+    frame.put_str(4, 32, "/compact");
+
+    // 1. Start with empty local cache -> sync from default public repo base URL
+    let mut engine = HoverEngine::new(config_path.clone(), dict_dir.clone());
+    assert!(!engine.has_dictionaries());
+
+    let host_v1 = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Blocked"
+zh = "等待人工确认"
+"#;
+    let agy_v1 = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "none"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/compact"
+zh = "压缩对话上下文"
+"#;
+
+    let default_base = hover_cn::DEFAULT_SYNC_BASE_URL;
+    let mut default_responses = HashMap::new();
+    default_responses.insert(
+        format!("{default_base}/manifest.txt"),
+        Ok("# public repo manifest\nhost.toml\nagy.toml\n".to_string()),
+    );
+    default_responses.insert(format!("{default_base}/host.toml"), Ok(host_v1.to_string()));
+    default_responses.insert(format!("{default_base}/agy.toml"), Ok(agy_v1.to_string()));
+    let default_fetcher = MockRemoteFetcher::new(default_responses);
+
+    let report = engine
+        .sync_dictionaries_with(&default_fetcher)
+        .expect("default sync should succeed");
+    assert_eq!(report.base_url, default_base);
+    assert_eq!(
+        report.synced_files,
+        vec!["host.toml".to_string(), "agy.toml".to_string()]
+    );
+    assert_eq!(report.entry_count, 2);
+    assert!(dict_dir.join("host.toml").exists());
+    assert!(dict_dir.join("agy.toml").exists());
+    // Immediately hot-reloaded in memory without restarting engine
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 2, 100).bar_text,
+        "[Blocked] ｜ 等待人工确认"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 34, 4, 100).bar_text,
+        "[/compact] ｜ 压缩对话上下文"
+    );
+
+    // 2. Configure custom mirror prefix in herdr-cn.toml (with trailing slash) and sync updated translation
+    let mut cfg = hover_cn::HoverConfig::load(&config_path);
+    cfg.sync_base_url = Some("https://mirror.example.cn/herdr-cn/dicts/".to_string());
+    cfg.save(&config_path).unwrap();
+
+    let host_v2 = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Blocked"
+zh = "等待授权或回复"
+"#;
+
+    let mut mirror_responses = HashMap::new();
+    mirror_responses.insert(
+        "https://mirror.example.cn/herdr-cn/dicts/manifest.txt".to_string(),
+        Ok("host.toml\n".to_string()),
+    );
+    mirror_responses.insert(
+        "https://mirror.example.cn/herdr-cn/dicts/host.toml".to_string(),
+        Ok(host_v2.to_string()),
+    );
+    let mirror_fetcher = MockRemoteFetcher::new(mirror_responses);
+
+    // Existing engine picks up updated sync_base_url from herdr-cn.toml mid-session without restart
+    let mirror_report = engine
+        .sync_dictionaries_with(&mirror_fetcher)
+        .expect("mirror sync should succeed");
+    assert_eq!(
+        mirror_report.base_url,
+        "https://mirror.example.cn/herdr-cn/dicts"
+    );
+    assert_eq!(mirror_report.synced_files, vec!["host.toml".to_string()]);
+    assert!(
+        mirror_fetcher
+            .requested()
+            .iter()
+            .all(|u| u.starts_with("https://mirror.example.cn/herdr-cn/dicts/"))
+    );
+    // Updated host.toml is immediately active while local agy.toml is preserved
+    assert!(dict_dir.join("agy.toml").exists());
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 2, 100).bar_text,
+        "[Blocked] ｜ 等待授权或回复"
+    );
+
+    // 3. CLI sync entry supports explicit base_url override
+    let mut cli_responses = HashMap::new();
+    cli_responses.insert(
+        "https://override.example.org/dicts/manifest.txt".to_string(),
+        Ok("host.toml\nagy.toml\n".to_string()),
+    );
+    cli_responses.insert(
+        "https://override.example.org/dicts/host.toml".to_string(),
+        Ok(host_v1.to_string()),
+    );
+    cli_responses.insert(
+        "https://override.example.org/dicts/agy.toml".to_string(),
+        Ok(agy_v1.to_string()),
+    );
+    let cli_fetcher = MockRemoteFetcher::new(cli_responses);
+    let cli_report = hover_cn::run_sync_cli_with(
+        &config_path,
+        &dict_dir,
+        Some("https://override.example.org/dicts/"),
+        &cli_fetcher,
+    )
+    .expect("cli sync should succeed");
+    assert_eq!(cli_report.base_url, "https://override.example.org/dicts");
+    assert_eq!(cli_report.synced_files.len(), 2);
+    assert!(dict_dir.join("agy.toml").exists());
+}
+
+#[test]
+fn remote_sync_failure_preserves_existing_local_cache_and_in_memory_dictionaries() {
+    let temp = TempDir::new("remote_sync_rollback");
+    let config_path = temp.path.join(hover_cn::CONFIG_FILENAME);
+    let dict_dir = temp.path.join("dicts");
+    fs::create_dir_all(&dict_dir).unwrap();
+    write_sample_dictionaries(&dict_dir);
+
+    let orig_host = fs::read_to_string(dict_dir.join("host.toml")).unwrap();
+    let orig_agy = fs::read_to_string(dict_dir.join("agy.toml")).unwrap();
+
+    let mut frame = ScreenFrame::new(100, 12);
+    frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
+    frame.put_str(2, 2, "Blocked");
+    frame.put_str(4, 32, "/compact");
+
+    let mut engine = HoverEngine::new(config_path, dict_dir.clone());
+    let base = hover_cn::DEFAULT_SYNC_BASE_URL;
+
+    // Case 1: Network failure on manifest
+    let net_err_fetcher = MockRemoteFetcher::new(HashMap::from([(
+        format!("{base}/manifest.txt"),
+        Err("connection timed out".to_string()),
+    )]));
+    let err1 = engine
+        .sync_dictionaries_with(&net_err_fetcher)
+        .expect_err("network failure must return Err");
+    assert!(
+        err1.contains("connection timed out"),
+        "expected clear error message, got: {err1}"
+    );
+
+    // Case 2: Partial failure (host.toml ok, agy.toml 503)
+    let partial_fetcher = MockRemoteFetcher::new(HashMap::from([
+        (
+            format!("{base}/manifest.txt"),
+            Ok("host.toml\nagy.toml\n".to_string()),
+        ),
+        (format!("{base}/host.toml"), Ok(orig_host.clone())),
+        (
+            format!("{base}/agy.toml"),
+            Err("HTTP 503 Service Unavailable".to_string()),
+        ),
+    ]));
+    let err2 = engine
+        .sync_dictionaries_with(&partial_fetcher)
+        .expect_err("partial failure must return Err");
+    assert!(
+        err2.contains("503"),
+        "expected clear partial failure error, got: {err2}"
+    );
+
+    // Case 3: Corrupted / HTML error page payload instead of valid TOML
+    let html_fetcher = MockRemoteFetcher::new(HashMap::from([
+        (format!("{base}/manifest.txt"), Ok("host.toml\n".to_string())),
+        (
+            format!("{base}/host.toml"),
+            Ok("<html><body>502 Bad Gateway</body></html>".to_string()),
+        ),
+    ]));
+    let err3 = engine
+        .sync_dictionaries_with(&html_fetcher)
+        .expect_err("invalid dictionary payload must be rejected");
+    assert!(!err3.is_empty());
+
+    // Case 4: Path traversal filename in manifest must be rejected
+    let traversal_fetcher = MockRemoteFetcher::new(HashMap::from([(
+        format!("{base}/manifest.txt"),
+        Ok("../escape.toml\n".to_string()),
+    )]));
+    let err4 = engine
+        .sync_dictionaries_with(&traversal_fetcher)
+        .expect_err("path traversal manifest entry must be rejected");
+    assert!(!err4.is_empty());
+
+    // Local cache files and in-memory matches must remain completely intact after all failures
+    assert_eq!(fs::read_to_string(dict_dir.join("host.toml")).unwrap(), orig_host);
+    assert_eq!(fs::read_to_string(dict_dir.join("agy.toml")).unwrap(), orig_agy);
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 2, 100).matched_key.as_deref(),
+        Some("Blocked")
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 34, 4, 100).matched_key.as_deref(),
+        Some("/compact")
+    );
 }
 
 
