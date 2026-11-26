@@ -1,0 +1,727 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use hover_cn::{HoverEngine, MatchZone, Rect, ScreenFrame};
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "herdr_cn_{}_{}_{}",
+            prefix,
+            std::process::id(),
+            nanos
+        ));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+#[test]
+fn missing_or_empty_dict_dir_outputs_sync_guidance_without_embedded_entries() {
+    let temp = TempDir::new("empty_dicts");
+    let missing_dir = temp.path.join("does_not_exist");
+    let empty_dir = temp.path.join("empty");
+    fs::create_dir_all(&empty_dir).unwrap();
+
+    let mut frame = ScreenFrame::new(100, 24);
+    frame.put_str(2, 2, "Blocked");
+    frame.add_zone(Rect::new(30, 0, 70, 23), MatchZone::agent("agy"));
+    frame.put_str(4, 32, "/compact");
+
+    for dir in [&missing_dir, &empty_dir] {
+        let engine = HoverEngine::load_from_dir(dir);
+        assert!(!engine.has_dictionaries());
+
+        // Hovering over common host words or slash commands must NOT match any built-in/embedded entry
+        let host_out = engine.evaluate_frame(&frame, 4, 2, 100);
+        assert_eq!(host_out.matched_key, None);
+        assert_eq!(host_out.hit_span, None);
+        assert!(
+            host_out.bar_text.contains("同步") && host_out.bar_text.contains("词典"),
+            "expected clear sync guidance on Hover Bar, got: {:?}",
+            host_out.bar_text
+        );
+
+        let agent_out = engine.evaluate_frame(&frame, 34, 4, 100);
+        assert_eq!(agent_out.matched_key, None);
+        assert_eq!(agent_out.hit_span, None);
+        assert_eq!(agent_out.bar_text, host_out.bar_text);
+    }
+}
+
+fn write_sample_dictionaries(dir: &std::path::Path) {
+    let host_toml = r#"
+# Host Dictionary for herdr TUI
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Worktree"
+zh = "Git 独立工作树"
+
+[[entries]]
+en = "New Worktree"
+zh = "新建 Git Worktree"
+detail = "基于新分支创建独立工作目录，便于多任务并行开发"
+usage = "prefix+shift+g"
+
+[[entries]]
+en = "Blocked"
+zh = "等待人工确认"
+detail = "Agent 已暂停，正在等待权限审批或问题回复"
+usage = "prefix+o 跳转处理"
+"#;
+
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "https://antigravity.google/docs/cli/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Compact conversation history"
+zh = "压缩 AGY 上下文"
+detail = "将早期对话归纳为摘要以释放上下文空间，保留关键信息"
+usage = "/compact"
+"#;
+
+    let claude_toml = r#"
+[meta]
+kind = "agent"
+target = "claude"
+en_doc_url = "https://code.claude.com/docs/en/"
+zh_doc_url = "https://code.claude.com/docs/zh-CN/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Clear conversation history but keep a summary"
+zh = "压缩 Claude 上下文"
+detail = "按指定侧重点总结对话历史并清理旧消息以节省上下文"
+usage = "/compact [说明]"
+"#;
+
+    fs::write(dir.join("host.toml"), host_toml).unwrap();
+    fs::write(dir.join("agy.toml"), agy_toml).unwrap();
+    fs::write(dir.join("claude.toml"), claude_toml).unwrap();
+}
+
+#[test]
+fn match_zone_strictly_isolates_host_and_each_agent_and_prefers_longest_phrase() {
+    let temp = TempDir::new("zone_isolation");
+    write_sample_dictionaries(&temp.path);
+
+    let engine = HoverEngine::load_from_dir(&temp.path);
+    assert!(engine.has_dictionaries());
+
+    // Layout:
+    // cols 0..28: Host sidebar
+    // cols 28..64, rows 1..23: agy terminal pane
+    // cols 64..92, rows 1..23: claude terminal pane
+    // cols 92..120, rows 1..23: plain bash (unbound) terminal pane
+    let mut frame = ScreenFrame::new(120, 24);
+    frame.add_zone(Rect::new(28, 1, 36, 22), MatchZone::agent("agy"));
+    frame.add_zone(Rect::new(64, 1, 28, 22), MatchZone::agent("claude"));
+    frame.add_zone(Rect::new(92, 1, 28, 22), MatchZone::unbound_pane());
+
+    // Host sidebar content:
+    frame.put_str(2, 2, "Blocked");
+    frame.put_str(4, 2, "[New Worktree]");
+    frame.put_str(6, 2, "[Worktree]");
+    frame.put_str(8, 2, "/compact");
+
+    // agy pane content:
+    frame.put_str(3, 30, "Blocked");
+    frame.put_str(5, 30, "/compact");
+
+    // claude pane content:
+    frame.put_str(5, 66, "/compact");
+
+    // unbound bash pane content:
+    frame.put_str(3, 94, "Blocked");
+    frame.put_str(5, 94, "/compact");
+
+    // 1. Host zone matches Host Dictionary ("Blocked")
+    let host_blocked = engine.evaluate_frame(&frame, 4, 2, 120);
+    assert_eq!(host_blocked.matched_key.as_deref(), Some("Blocked"));
+    assert_eq!(
+        host_blocked.bar_text,
+        "[Blocked] ｜ 等待人工确认 ｜ Agent 已暂停，正在等待权限审批或问题回复 ｜ prefix+o 跳转处理"
+    );
+
+    // 2. Longest phrase ("New Worktree") wins over sub-word ("Worktree") even when hovering "Worktree" part
+    let longest_hit = engine.evaluate_frame(&frame, 9, 4, 120);
+    assert_eq!(longest_hit.matched_key.as_deref(), Some("New Worktree"));
+    assert_eq!(
+        longest_hit.hit_span,
+        Some(hover_cn::HitSpan {
+            row: 4,
+            start_col: 3,
+            end_col: 15,
+        })
+    );
+    let shorter_hit = engine.evaluate_frame(&frame, 5, 6, 120);
+    assert_eq!(shorter_hit.matched_key.as_deref(), Some("Worktree"));
+
+    // 3. Host zone never matches Agent Dictionary slash commands
+    let host_slash = engine.evaluate_frame(&frame, 4, 8, 120);
+    assert_eq!(host_slash.matched_key, None);
+    assert_eq!(host_slash.bar_text, "");
+
+    // 4. agy pane matches agy's /compact, never claude's /compact and never Host's "Blocked"
+    let agy_blocked = engine.evaluate_frame(&frame, 32, 3, 120);
+    assert_eq!(agy_blocked.matched_key, None);
+    assert_eq!(agy_blocked.bar_text, "");
+
+    let agy_compact = engine.evaluate_frame(&frame, 32, 5, 120);
+    assert_eq!(agy_compact.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        agy_compact.bar_text,
+        "[/compact] ｜ 压缩 AGY 上下文 ｜ 将早期对话归纳为摘要以释放上下文空间，保留关键信息 ｜ /compact"
+    );
+
+    // 5. claude pane matches claude's /compact
+    let claude_compact = engine.evaluate_frame(&frame, 68, 5, 120);
+    assert_eq!(claude_compact.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        claude_compact.bar_text,
+        "[/compact] ｜ 压缩 Claude 上下文 ｜ 按指定侧重点总结对话历史并清理旧消息以节省上下文 ｜ /compact [说明]"
+    );
+
+    // 6. Unbound terminal pane matches neither Host nor Agent dictionaries
+    assert_eq!(engine.evaluate_frame(&frame, 95, 3, 120).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&frame, 95, 5, 120).matched_key, None);
+}
+
+#[test]
+fn prevents_false_triggers_on_paths_urls_and_identifiers_while_mapping_wide_chars() {
+    let temp = TempDir::new("anti_false_trigger");
+    let host_toml = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Working"
+zh = "Agent 正在运行"
+
+[[entries]]
+en = "Idle"
+zh = "当前面板空闲"
+
+[[entries]]
+en = "Blocked"
+zh = "等待人工确认"
+"#;
+
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "https://antigravity.google/docs/cli/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "Select or switch the active model"
+zh = "切换当前模型"
+
+[[entries]]
+en = "/config"
+en_desc_prefix = "Open interactive settings editor"
+zh = "打开设置面板"
+
+[[entries]]
+en = "/plan"
+en_desc_prefix = "Plan carefully before executing"
+zh = "进入规划模式"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Compact conversation history"
+zh = "压缩对话上下文"
+"#;
+
+    fs::write(temp.path.join("host.toml"), host_toml).unwrap();
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    let mut frame = ScreenFrame::new(120, 24);
+    frame.add_zone(Rect::new(40, 0, 80, 23), MatchZone::agent("agy"));
+
+    // Host area: code-like identifiers & paths must NOT trigger Host Dictionary
+    frame.put_str(1, 2, "Working_dir idle_timeout my-Blocked /Working Blocked/sub isWorking");
+    // Host area: wide CJK prefix (7 wide chars = 14 cols) + " [Blocked]"
+    frame.put_str(3, 2, "工作区状态说明 [Blocked]");
+
+    // Agent pane: file paths, subpaths, extensions, and URLs must NOT trigger Agent Dictionary
+    frame.put_str(2, 42, "Path: /model/config and ./plan and src/config and /compact.rs");
+    frame.put_str(4, 42, "Docs: https://antigravity.google/plan http://127.0.0.1:8080/model");
+    frame.put_str(6, 42, "let working_dir = idle_timeout; // /model-v2");
+    // Agent pane: standalone slash command after CJK wide characters (5 wide chars = 10 cols)
+    frame.put_str(8, 42, "提示词示例 /compact 保留重点");
+    // Agent pane: slash command adjacent to box borders
+    frame.put_str(10, 42, "│/config│");
+
+    // Verify zero false positives across entire row 1 in Host zone
+    for col in 0..40 {
+        let out = engine.evaluate_frame(&frame, col, 1, 120);
+        assert_eq!(
+            out.matched_key, None,
+            "unexpected Host false trigger at col {col}: {:?}",
+            out
+        );
+    }
+
+    // Verify accurate wide-char column mapping on row 3:
+    // col 2 + 14 ("工作区状态说明") + 1 (' ') + 1 ('[') = col 18..25 is "Blocked"
+    assert_eq!(engine.evaluate_frame(&frame, 17, 3, 120).matched_key, None);
+    for col in 18..25 {
+        let hit = engine.evaluate_frame(&frame, col, 3, 120);
+        assert_eq!(hit.matched_key.as_deref(), Some("Blocked"), "missed at col {col}");
+        assert_eq!(
+            hit.hit_span,
+            Some(hover_cn::HitSpan {
+                row: 3,
+                start_col: 18,
+                end_col: 25,
+            })
+        );
+    }
+    assert_eq!(engine.evaluate_frame(&frame, 25, 3, 120).matched_key, None);
+
+    // Verify zero false positives across rows 2, 4, 6 in Agent zone (paths, URLs, flags/hyphens)
+    for row in [2, 4, 6] {
+        for col in 40..120 {
+            let out = engine.evaluate_frame(&frame, col, row, 120);
+            assert_eq!(
+                out.matched_key, None,
+                "unexpected Agent false trigger at (row={row}, col={col}): {:?}",
+                out
+            );
+        }
+    }
+
+    // Verify row 8 standalone `/compact` after CJK wide chars:
+    // col 42 + 10 ("提示词示例") + 1 (' ') = col 53..61 is "/compact"
+    assert_eq!(engine.evaluate_frame(&frame, 52, 8, 120).matched_key, None);
+    for col in 53..61 {
+        let hit = engine.evaluate_frame(&frame, col, 8, 120);
+        assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+        assert_eq!(
+            hit.hit_span,
+            Some(hover_cn::HitSpan {
+                row: 8,
+                start_col: 53,
+                end_col: 61,
+            })
+        );
+    }
+    // Non-menu row: trailing space & arguments after `/compact` must NOT extend hotzone
+    assert_eq!(engine.evaluate_frame(&frame, 61, 8, 120).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&frame, 63, 8, 120).matched_key, None);
+
+    // Verify row 10 box-adjacent `│/config│`: col 42 is '│', col 43..50 is "/config", col 50 is '│'
+    assert_eq!(engine.evaluate_frame(&frame, 42, 10, 120).matched_key, None);
+    assert_eq!(
+        engine.evaluate_frame(&frame, 45, 10, 120).matched_key.as_deref(),
+        Some("/config")
+    );
+    assert_eq!(engine.evaluate_frame(&frame, 50, 10, 120).matched_key, None);
+}
+
+#[test]
+fn slash_completion_menu_row_activates_continuous_full_line_hotzone() {
+    let temp = TempDir::new("menu_hotzone");
+    write_sample_dictionaries(&temp.path);
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    let mut frame = ScreenFrame::new(110, 20);
+    frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+
+    // Row 5: Bordered completion menu row inside agy pane (cols 30..110):
+    // col 33 is '│', cols 34..93 is interior (command + alignment spaces + description), col 93 is '│'
+    frame.put_str(
+        5,
+        33,
+        "│ ❯ /compact        Compact conversation history and free space │",
+    );
+
+    // Row 8: Borderless completion menu row inside agy pane:
+    // col 34..92 has "/compact          Compact conversation history quickly"
+    frame.put_str(
+        8,
+        34,
+        "/compact          Compact conversation history quickly",
+    );
+
+    // 1. Bordered menu row: continuous hit across left command, middle spaces, and full right description
+    assert_eq!(engine.evaluate_frame(&frame, 32, 5, 110).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&frame, 33, 5, 110).matched_key, None); // left '│'
+    let expected_bordered_span = Some(hover_cn::HitSpan {
+        row: 5,
+        start_col: 34,
+        end_col: 97,
+    });
+    for col in 34..97 {
+        let hit = engine.evaluate_frame(&frame, col, 5, 110);
+        assert_eq!(
+            hit.matched_key.as_deref(),
+            Some("/compact"),
+            "bordered menu broke continuity at col {col}"
+        );
+        assert_eq!(hit.hit_span, expected_bordered_span);
+    }
+    assert_eq!(engine.evaluate_frame(&frame, 97, 5, 110).matched_key, None); // right '│'
+    assert_eq!(engine.evaluate_frame(&frame, 99, 5, 110).matched_key, None);
+
+    // 2. Borderless menu row: continuous hit from '/compact' (col 34) through 'quickly' (col 88)
+    assert_eq!(engine.evaluate_frame(&frame, 33, 8, 110).matched_key, None);
+    let expected_borderless_span = Some(hover_cn::HitSpan {
+        row: 8,
+        start_col: 34,
+        end_col: 88,
+    });
+    for col in 34..88 {
+        let hit = engine.evaluate_frame(&frame, col, 8, 110);
+        assert_eq!(
+            hit.matched_key.as_deref(),
+            Some("/compact"),
+            "borderless menu broke continuity at col {col}"
+        );
+        assert_eq!(hit.hit_span, expected_borderless_span);
+    }
+    assert_eq!(engine.evaluate_frame(&frame, 88, 8, 110).matched_key, None);
+}
+
+#[test]
+fn hover_bar_omits_empty_segments_degrades_right_to_left_and_truncates_wide_chars_safely() {
+    let temp = TempDir::new("bar_degradation");
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "https://antigravity.google/docs/cli/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/add-dir"
+en_desc_prefix = "Add a directory to the workspace"
+zh = "向工作区添加目录"
+detail = "允许当前会话读写项目目录之外的指定文件夹"
+usage = "/add-dir <路径>"
+
+[[entries]]
+en = "/exit"
+en_desc_prefix = "Exit the CLI"
+zh = "退出当前程序"
+detail = ""
+usage = "/exit"
+
+[[entries]]
+en = "/clear"
+zh = "清空当前屏幕"
+"#;
+
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    let mut frame = ScreenFrame::new(100, 12);
+    frame.add_zone(Rect::new(0, 0, 100, 11), MatchZone::agent("agy"));
+    frame.put_str(1, 2, "/add-dir");
+    frame.put_str(3, 2, "/exit");
+    frame.put_str(5, 2, "/clear");
+
+    // 1. Optional segment omission: empty `detail` omits its separator; empty `detail` + `usage` omits both
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 3, 100).bar_text,
+        "[/exit] ｜ 退出当前程序 ｜ /exit"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 5, 100).bar_text,
+        "[/clear] ｜ 清空当前屏幕"
+    );
+    // When width cannot fit `[/exit] ｜ 退出当前程序 ｜ /exit` (32 cols), drop `usage` first -> 23 cols
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 3, 31).bar_text,
+        "[/exit] ｜ 退出当前程序"
+    );
+
+    // 2. Right-to-left whole-segment degradation on full 4-segment entry (`/add-dir`):
+    // Full = 10 + 4 + 16 + 4 + 40 + 4 + 15 = 93 cols
+    // Without usage = 10 + 4 + 16 + 4 + 40 = 74 cols
+    // Without detail & usage = 10 + 4 + 16 = 30 cols
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 93).bar_text,
+        "[/add-dir] ｜ 向工作区添加目录 ｜ 允许当前会话读写项目目录之外的指定文件夹 ｜ /add-dir <路径>"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 92).bar_text,
+        "[/add-dir] ｜ 向工作区添加目录 ｜ 允许当前会话读写项目目录之外的指定文件夹"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 74).bar_text,
+        "[/add-dir] ｜ 向工作区添加目录 ｜ 允许当前会话读写项目目录之外的指定文件夹"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 73).bar_text,
+        "[/add-dir] ｜ 向工作区添加目录"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 30).bar_text,
+        "[/add-dir] ｜ 向工作区添加目录"
+    );
+
+    // 3. Extreme narrow-screen truncation respects East Asian 2-col wide-char boundaries:
+    // "[/add-dir] ｜ " is 14 cols; '向' is cols 14..16; '工' is cols 16..18
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 19).bar_text,
+        "[/add-dir] ｜ 向工…"
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 4, 1, 18).bar_text,
+        "[/add-dir] ｜ 向…"
+    );
+
+    // Sweep all narrow widths 0..=100 for both hit state and empty-dictionary guidance state
+    let empty_engine = HoverEngine::load_from_dir(&temp.path.join("missing"));
+    for cols in 0..=100u16 {
+        let hit_bar = engine.evaluate_frame(&frame, 4, 1, cols).bar_text;
+        assert!(
+            hover_cn::display_width(&hit_bar) <= cols as usize,
+            "hit bar overflowed {cols} cols: {hit_bar:?}"
+        );
+        assert!(!hit_bar.contains('\u{FFFD}'));
+        if (1..30).contains(&cols) {
+            assert!(
+                hit_bar.ends_with('…'),
+                "expected ellipsis at {cols} cols, got {hit_bar:?}"
+            );
+        }
+
+        let empty_bar = empty_engine.evaluate_frame(&frame, 4, 1, cols).bar_text;
+        assert!(
+            hover_cn::display_width(&empty_bar) <= cols as usize,
+            "empty-dict guidance overflowed {cols} cols: {empty_bar:?}"
+        );
+        assert!(!empty_bar.contains('\u{FFFD}'));
+    }
+}
+
+#[test]
+fn host_overlay_over_pane_and_menu_row_mentioning_longer_command_remain_accurate() {
+    let temp = TempDir::new("overlay_and_menu_edge");
+    let host_toml = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/#shortcuts"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/#shortcuts"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Reload Config"
+zh = "重新加载配置"
+"#;
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "none"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/plan"
+en_desc_prefix = "Plan carefully before"
+zh = "进入规划模式"
+
+[[entries]]
+en = "/permissions"
+en_desc_prefix = "Manage tool execution boundaries"
+zh = "管理工具权限"
+"#;
+
+    fs::write(temp.path.join("host.toml"), host_toml).unwrap();
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    let mut frame = ScreenFrame::new(100, 20);
+    // Base terminal pane running agy
+    frame.add_zone(Rect::new(20, 0, 80, 19), MatchZone::agent("agy"));
+    // Host modal popup drawn on top of the agy pane at cols 45..75, rows 4..10
+    frame.add_zone(Rect::new(45, 4, 30, 6), MatchZone::host());
+
+    // Menu row on row 2 (above modal) whose description mentions a longer slash command `/permissions`
+    frame.put_str(
+        2,
+        22,
+        "│ /plan        Plan carefully before /permissions │",
+    );
+    // Modal row 6: Host option inside modal, and agy command to the left of modal
+    frame.put_str(6, 22, "/plan");
+    frame.put_str(6, 48, "[Reload Config]");
+
+    // Even when hovering directly over `/permissions` inside `/plan`'s completion menu description,
+    // the entire menu row (cols 23..72) must stably hit `/plan`!
+    for col in 23..72 {
+        let hit = engine.evaluate_frame(&frame, col, 2, 100);
+        assert_eq!(
+            hit.matched_key.as_deref(),
+            Some("/plan"),
+            "menu row switched entry at col {col}: {hit:?}"
+        );
+    }
+
+    // Inside modal (col 52, row 6) matches Host Dictionary; outside modal (col 24, row 6) matches agy
+    assert_eq!(
+        engine.evaluate_frame(&frame, 52, 6, 100).matched_key.as_deref(),
+        Some("Reload Config")
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 24, 6, 100).matched_key.as_deref(),
+        Some("/plan")
+    );
+}
+
+#[test]
+fn handles_prose_vs_menu_cjk_neighbors_cell_continuations_and_toml_edge_syntax() {
+    let temp = TempDir::new("review_edges");
+    let host_toml = r#"
+[meta]
+kind = 'host'
+target = 'herdr'
+upstream_version = """v0.9.5"""
+extra_flag = true
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = """Blocked"""
+zh = '''等待人工确认'''
+"#;
+
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "none"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/clear"
+en_desc_prefix = "Clear the screen"
+zh = "清空当前屏幕"
+
+[[entries]]
+en = "/exit"
+en_desc_prefix = "Exit the CLI"
+zh = "退出当前程序"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Compact conversation"
+zh = "压缩对话上下文"
+
+# Invalid agent entries that must be ignored rather than polluting matches or multiline bar
+[[entries]]
+en = "/model/config"
+zh = "非法路径词条"
+
+[[entries]]
+en = "/badnl"
+zh = "包含换行\n破坏单行"
+"#;
+
+    fs::write(temp.path.join("host.toml"), host_toml).unwrap();
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+    assert!(engine.has_dictionaries());
+
+    let mut frame = ScreenFrame::new(100, 16);
+    frame.add_zone(Rect::new(25, 0, 75, 15), MatchZone::agent("AGY"));
+
+    // 1. CJK characters directly adjacent to ASCII Host entry ("状态Blocked提示") must still match
+    frame.put_str(1, 2, "状态Blocked提示");
+    assert_eq!(
+        engine.evaluate_frame(&frame, 7, 1, 100).matched_key.as_deref(),
+        Some("Blocked")
+    );
+
+    // 2. Prose mentioning `/clear` and `/exit` followed by `"to Exit the CLI"` is NOT a menu row:
+    // hovering `/clear` must hit `/clear` (not hijacked by `/exit`!), and `"to Exit the CLI"` hits None.
+    frame.put_str(3, 27, "Try /clear or /exit to Exit the CLI");
+    assert_eq!(
+        engine.evaluate_frame(&frame, 33, 3, 100).matched_key.as_deref(),
+        Some("/clear")
+    );
+    assert_eq!(
+        engine.evaluate_frame(&frame, 43, 3, 100).matched_key.as_deref(),
+        Some("/exit")
+    );
+    assert_eq!(engine.evaluate_frame(&frame, 52, 3, 100).matched_key, None);
+
+    // 3. Menu row using `─` separator between command and description still activates full-row hotzone
+    frame.put_str(5, 27, "  /compact  ─  Compact conversation history");
+    for col in 29..70 {
+        assert_eq!(
+            engine.evaluate_frame(&frame, col, 5, 100).matched_key.as_deref(),
+            Some("/compact"),
+            "menu with dash separator missed at col {col}"
+        );
+    }
+
+    // 4. Cell-level population where `⚡` occupies 1 cell without continuation followed by ` /exit`
+    frame.set_cell(7, 27, '⚡', false);
+    frame.set_cell(7, 28, ' ', false);
+    for (offset, ch) in "/exit".chars().enumerate() {
+        frame.set_cell(7, 29 + offset as u16, ch, false);
+    }
+    assert_eq!(
+        engine.evaluate_frame(&frame, 30, 7, 100).matched_key.as_deref(),
+        Some("/exit")
+    );
+
+    // 5. Invalid agent entries (`/model/config`, multiline `/badnl`) are rejected at load time
+    frame.put_str(9, 27, "/model/config /badnl");
+    for col in 27..50 {
+        assert_eq!(engine.evaluate_frame(&frame, col, 9, 100).matched_key, None);
+    }
+}
+
+
+
+
+

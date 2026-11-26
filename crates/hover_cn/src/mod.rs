@@ -1,0 +1,563 @@
+mod dict;
+mod width;
+
+use std::path::Path;
+
+use dict::{AgentTarget, HoverEntry, LoadedDictionaries, load_dictionaries_from_dir};
+pub use width::{char_display_cols, display_width};
+
+const SEPARATOR: &str = " ｜ ";
+const ELLIPSIS: char = '…';
+const EMPTY_DICT_GUIDANCE_FULL: &str =
+    "未检测到本地词典 ｜ 请执行词典同步或解压 dicts.tar.gz 至 ~/.config/herdr/dicts/";
+const EMPTY_DICT_GUIDANCE_SHORT: &str = "未检测到本地词典 ｜ 请同步外置词典";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub col: u16,
+    pub row: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Rect {
+    pub const fn new(col: u16, row: u16, width: u16, height: u16) -> Self {
+        Self {
+            col,
+            row,
+            width,
+            height,
+        }
+    }
+
+    pub const fn contains(&self, col: u16, row: u16) -> bool {
+        let end_col = self.col.saturating_add(self.width);
+        let end_row = self.row.saturating_add(self.height);
+        col >= self.col && col < end_col && row >= self.row && row < end_row
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MatchZone {
+    Host,
+    Pane { agent: Option<AgentTarget> },
+}
+
+impl MatchZone {
+    pub fn host() -> Self {
+        Self::Host
+    }
+
+    pub fn agent(target: impl AsRef<str>) -> Self {
+        Self::Pane {
+            agent: AgentTarget::new(target),
+        }
+    }
+
+    pub fn unbound_pane() -> Self {
+        Self::Pane { agent: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ZoneRegion {
+    rect: Rect,
+    zone: MatchZone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Cell {
+    ch: char,
+    is_continuation: bool,
+}
+
+impl Default for Cell {
+    fn default() -> Self {
+        Self {
+            ch: ' ',
+            is_continuation: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ScreenFrame {
+    cols: u16,
+    rows: u16,
+    grid: Vec<Vec<Cell>>,
+    zones: Vec<ZoneRegion>,
+}
+
+struct RowSlice {
+    chars: Vec<char>,
+    char_start_col: Vec<u16>,
+    char_end_col: Vec<u16>,
+}
+
+impl ScreenFrame {
+    pub fn new(cols: u16, rows: u16) -> Self {
+        let grid = vec![vec![Cell::default(); cols as usize]; rows as usize];
+        Self {
+            cols,
+            rows,
+            grid,
+            zones: Vec::new(),
+        }
+    }
+
+    pub fn cols(&self) -> u16 {
+        self.cols
+    }
+
+    pub fn rows(&self) -> u16 {
+        self.rows
+    }
+
+    pub fn add_zone(&mut self, rect: Rect, zone: MatchZone) {
+        self.zones.push(ZoneRegion { rect, zone });
+    }
+
+    pub fn set_cell(&mut self, row: u16, col: u16, ch: char, is_continuation: bool) {
+        if row < self.rows && col < self.cols {
+            self.grid[row as usize][col as usize] = Cell {
+                ch,
+                is_continuation,
+            };
+        }
+    }
+
+    pub fn put_str(&mut self, row: u16, col: u16, text: &str) -> u16 {
+        if row >= self.rows || col >= self.cols {
+            return col;
+        }
+        let r = row as usize;
+        let limit = self.cols as usize;
+        let mut c = col as usize;
+
+        for ch in text.chars() {
+            let w = char_display_cols(ch);
+            if c + w > limit {
+                break;
+            }
+            if self.grid[r][c].is_continuation && c > 0 {
+                self.grid[r][c - 1] = Cell::default();
+            }
+            if c + 1 < limit && self.grid[r][c + 1].is_continuation {
+                self.grid[r][c + 1] = Cell::default();
+            }
+
+            self.grid[r][c] = Cell {
+                ch,
+                is_continuation: false,
+            };
+            if w == 2 {
+                if c + 2 < limit && self.grid[r][c + 2].is_continuation {
+                    self.grid[r][c + 2] = Cell::default();
+                }
+                self.grid[r][c + 1] = Cell {
+                    ch: ' ',
+                    is_continuation: true,
+                };
+            }
+            c += w;
+        }
+
+        c as u16
+    }
+
+    fn topmost_zone_idx(&self, col: u16, row: u16) -> Option<usize> {
+        self.zones
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(idx, region)| region.rect.contains(col, row).then_some(idx))
+    }
+
+    fn resolve_zone_and_col_bounds(&self, col: u16, row: u16) -> (&MatchZone, u16, u16) {
+        let active_idx = self.topmost_zone_idx(col, row);
+        let mut start = col;
+        while start > 0 && self.topmost_zone_idx(start - 1, row) == active_idx {
+            start -= 1;
+        }
+        let mut end = col + 1;
+        while end < self.cols && self.topmost_zone_idx(end, row) == active_idx {
+            end += 1;
+        }
+        let zone = match active_idx {
+            Some(idx) => &self.zones[idx].zone,
+            None => &MatchZone::Host,
+        };
+        (zone, start, end)
+    }
+
+    fn extract_row_slice(&self, row: u16, start_col: u16, end_col: u16) -> RowSlice {
+        let r = row as usize;
+        let s = start_col as usize;
+        let e = end_col as usize;
+        let width = e.saturating_sub(s);
+
+        let mut chars = Vec::with_capacity(width);
+        let mut char_start_col = Vec::with_capacity(width);
+        let mut char_end_col = Vec::with_capacity(width);
+
+        let mut c = s;
+        while c < e {
+            let cell = self.grid[r][c];
+            if cell.is_continuation {
+                c += 1;
+                continue;
+            }
+            chars.push(cell.ch);
+            let mut cell_end = c + 1;
+            while cell_end < e && self.grid[r][cell_end].is_continuation {
+                cell_end += 1;
+            }
+            char_start_col.push(c as u16);
+            char_end_col.push(cell_end as u16);
+            c = cell_end;
+        }
+
+        RowSlice {
+            chars,
+            char_start_col,
+            char_end_col,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HitSpan {
+    pub row: u16,
+    pub start_col: u16,
+    pub end_col: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameHoverOutput {
+    pub bar_text: String,
+    pub hit_span: Option<HitSpan>,
+    pub matched_key: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HoverEngine {
+    dicts: LoadedDictionaries,
+}
+
+impl HoverEngine {
+    pub fn load_from_dir(dict_dir: &Path) -> Self {
+        Self {
+            dicts: load_dictionaries_from_dir(dict_dir),
+        }
+    }
+
+    pub fn has_dictionaries(&self) -> bool {
+        !self.dicts.is_empty()
+    }
+
+    pub fn evaluate_frame(
+        &self,
+        frame: &ScreenFrame,
+        mouse_col: u16,
+        mouse_row: u16,
+        bar_cols: u16,
+    ) -> FrameHoverOutput {
+        if bar_cols == 0 {
+            return FrameHoverOutput {
+                bar_text: String::new(),
+                hit_span: None,
+                matched_key: None,
+            };
+        }
+
+        if !self.has_dictionaries() {
+            return FrameHoverOutput {
+                bar_text: format_empty_dict_bar(bar_cols),
+                hit_span: None,
+                matched_key: None,
+            };
+        }
+
+        if mouse_col >= frame.cols() || mouse_row >= frame.rows() {
+            return FrameHoverOutput {
+                bar_text: String::new(),
+                hit_span: None,
+                matched_key: None,
+            };
+        }
+
+        let (zone, zone_start_col, zone_end_col) =
+            frame.resolve_zone_and_col_bounds(mouse_col, mouse_row);
+
+        let candidates = match zone {
+            MatchZone::Host => self.dicts.host_entries(),
+            MatchZone::Pane { agent: Some(agent) } => self.dicts.agent_entries(agent),
+            MatchZone::Pane { agent: None } => &[],
+        };
+
+        if candidates.is_empty() || zone_start_col >= zone_end_col {
+            return FrameHoverOutput {
+                bar_text: String::new(),
+                hit_span: None,
+                matched_key: None,
+            };
+        }
+
+        let slice = frame.extract_row_slice(mouse_row, zone_start_col, zone_end_col);
+        if let Some((entry, span)) = match_row_slice(&slice, mouse_row, mouse_col, candidates) {
+            return FrameHoverOutput {
+                bar_text: format_hover_bar(entry, bar_cols),
+                hit_span: Some(span),
+                matched_key: Some(entry.en.clone()),
+            };
+        }
+
+        FrameHoverOutput {
+            bar_text: String::new(),
+            hit_span: None,
+            matched_key: None,
+        }
+    }
+}
+
+fn is_box_char(ch: char) -> bool {
+    matches!(ch, '\u{2500}'..='\u{259F}')
+}
+
+fn is_vertical_border_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '│' | '┃' | '║' | '╎' | '╏' | '┆' | '┇' | '┊' | '┋'
+            | '├' | '┤' | '╞' | '╡' | '╟' | '╢' | '╠' | '╣' | '┼'
+            | '\u{2580}'..='\u{259F}'
+    )
+}
+
+fn is_ascii_word_neighbor(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '/')
+}
+
+fn has_valid_boundaries(chars: &[char], pos: usize, end: usize, needle: &[char]) -> bool {
+    let first = needle[0];
+    if first == '/' {
+        let left_ok = pos == 0 || chars[pos - 1].is_whitespace() || is_box_char(chars[pos - 1]);
+        let right_ok =
+            end == chars.len() || chars[end].is_whitespace() || is_box_char(chars[end]);
+        return left_ok && right_ok;
+    }
+
+    let left_ok = if first.is_ascii_alphanumeric() {
+        pos == 0 || !is_ascii_word_neighbor(chars[pos - 1])
+    } else {
+        true
+    };
+    let last = *needle.last().unwrap_or(&first);
+    let right_ok = if last.is_ascii_alphanumeric() {
+        end == chars.len() || !is_ascii_word_neighbor(chars[end])
+    } else {
+        true
+    };
+    left_ok && right_ok
+}
+
+fn is_valid_menu_prefix(prefix: &[char]) -> bool {
+    let mut glyph_count = 0usize;
+    for &ch in prefix {
+        if ch.is_whitespace() {
+            continue;
+        }
+        if ch.is_alphanumeric() || ch == '/' {
+            return false;
+        }
+        glyph_count += 1;
+        if glyph_count > 2 {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_menu_gap_char(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, '-' | '─' | '—' | ':' | '·')
+}
+
+fn find_menu_description_end(after_cmd: &[char], desc_prefix: &[char]) -> Option<usize> {
+    if desc_prefix.is_empty() || after_cmd.len() <= desc_prefix.len() {
+        return None;
+    }
+    let mut gap_len = 0usize;
+    let mut saw_ws = false;
+    while gap_len + desc_prefix.len() <= after_cmd.len() {
+        if saw_ws && &after_cmd[gap_len..gap_len + desc_prefix.len()] == desc_prefix {
+            return Some(gap_len + desc_prefix.len());
+        }
+        let ch = after_cmd[gap_len];
+        if ch.is_whitespace() {
+            saw_ws = true;
+        } else if !is_menu_gap_char(ch) {
+            return None;
+        }
+        gap_len += 1;
+    }
+    None
+}
+
+fn try_menu_hotzone_cols(
+    slice: &RowSlice,
+    pos: usize,
+    end: usize,
+    entry: &HoverEntry,
+) -> Option<(u16, u16)> {
+    if entry.en_chars.first() != Some(&'/') || entry.en_desc_prefix_chars.is_empty() {
+        return None;
+    }
+
+    let left_box_idx = (0..pos).rev().find(|&i| is_vertical_border_char(slice.chars[i]));
+    let prefix_start = left_box_idx.map(|i| i + 1).unwrap_or(0);
+    if !is_valid_menu_prefix(&slice.chars[prefix_start..pos]) {
+        return None;
+    }
+
+    let desc_rel_end = find_menu_description_end(&slice.chars[end..], &entry.en_desc_prefix_chars)?;
+    let desc_end = end + desc_rel_end;
+    let right_box_idx =
+        (desc_end..slice.chars.len()).find(|&i| is_vertical_border_char(slice.chars[i]));
+    let search_end = right_box_idx.unwrap_or(slice.chars.len());
+
+    let start_col = match left_box_idx {
+        Some(lb) => slice.char_end_col[lb],
+        None => {
+            let first_non_ws = (0..=pos)
+                .find(|&i| !slice.chars[i].is_whitespace())
+                .unwrap_or(pos);
+            slice.char_start_col[first_non_ws]
+        }
+    };
+    let end_col = match (left_box_idx, right_box_idx) {
+        (Some(_), Some(rb)) => slice.char_start_col[rb],
+        _ => {
+            let last_non_ws = (pos..search_end)
+                .rev()
+                .find(|&i| !slice.chars[i].is_whitespace())
+                .unwrap_or(end - 1);
+            slice.char_end_col[last_non_ws]
+        }
+    };
+
+    (start_col < end_col).then_some((start_col, end_col))
+}
+
+fn find_candidate_hit<'a>(
+    slice: &RowSlice,
+    row: u16,
+    mouse_col: u16,
+    candidates: &'a [HoverEntry],
+    menu_only: bool,
+) -> Option<(&'a HoverEntry, HitSpan)> {
+    for entry in candidates {
+        let needle = &entry.en_chars;
+        if needle.is_empty() || needle.len() > slice.chars.len() {
+            continue;
+        }
+        if menu_only && (needle.first() != Some(&'/') || entry.en_desc_prefix_chars.is_empty()) {
+            continue;
+        }
+
+        for pos in 0..=(slice.chars.len() - needle.len()) {
+            let end = pos + needle.len();
+            if &slice.chars[pos..end] != needle.as_slice()
+                || !has_valid_boundaries(&slice.chars, pos, end, needle)
+            {
+                continue;
+            }
+            let span_cols = if menu_only {
+                try_menu_hotzone_cols(slice, pos, end, entry)
+            } else {
+                Some((slice.char_start_col[pos], slice.char_end_col[end - 1]))
+            };
+            if let Some((start_col, end_col)) = span_cols {
+                if start_col <= mouse_col && mouse_col < end_col {
+                    return Some((
+                        entry,
+                        HitSpan {
+                            row,
+                            start_col,
+                            end_col,
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn match_row_slice<'a>(
+    slice: &RowSlice,
+    row: u16,
+    mouse_col: u16,
+    candidates: &'a [HoverEntry],
+) -> Option<(&'a HoverEntry, HitSpan)> {
+    if slice.chars.is_empty() {
+        return None;
+    }
+    find_candidate_hit(slice, row, mouse_col, candidates, true)
+        .or_else(|| find_candidate_hit(slice, row, mouse_col, candidates, false))
+}
+
+fn format_empty_dict_bar(bar_cols: u16) -> String {
+    let max_cols = bar_cols as usize;
+    if display_width(EMPTY_DICT_GUIDANCE_FULL) <= max_cols {
+        return EMPTY_DICT_GUIDANCE_FULL.to_string();
+    }
+    truncate_to_cols(EMPTY_DICT_GUIDANCE_SHORT, max_cols)
+}
+
+fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
+    let max_cols = bar_cols as usize;
+    let head = format!("[{}]{}{}", entry.en, SEPARATOR, entry.zh);
+
+    if !entry.usage.is_empty() {
+        let with_usage = if entry.detail.is_empty() {
+            format!("{head}{SEPARATOR}{}", entry.usage)
+        } else {
+            format!("{head}{SEPARATOR}{}{SEPARATOR}{}", entry.detail, entry.usage)
+        };
+        if display_width(&with_usage) <= max_cols {
+            return with_usage;
+        }
+    }
+
+    if !entry.detail.is_empty() {
+        let with_detail = format!("{head}{SEPARATOR}{}", entry.detail);
+        if display_width(&with_detail) <= max_cols {
+            return with_detail;
+        }
+    }
+
+    truncate_to_cols(&head, max_cols)
+}
+
+fn truncate_to_cols(text: &str, max_cols: usize) -> String {
+    if max_cols == 0 {
+        return String::new();
+    }
+    if display_width(text) <= max_cols {
+        return text.to_string();
+    }
+
+    let ellipsis_cols = char_display_cols(ELLIPSIS);
+    let budget = max_cols.saturating_sub(ellipsis_cols);
+    let mut out = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let w = char_display_cols(ch);
+        if used + w > budget {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    out.push(ELLIPSIS);
+    out
+}

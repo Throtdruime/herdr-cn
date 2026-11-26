@@ -1,0 +1,10 @@
+[package]
+name = "hover_cn"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Client-side Chinese Hover Bar engine for herdr-cn"
+
+[lib]
+name = "hover_cn"
+path = "src/mod.rs"
