@@ -1,5 +1,5 @@
-use crate::dict::{HoverEntry, LoadedDictionaries};
-use crate::{
+use super::dict::{HoverEntry, LoadedDictionaries};
+use super::{
     CellColor, CellStyle, FrameHoverOutput, MatchZone, ScreenFrame, StyledRowSlice,
     find_menu_description_end, format_hover_bar, has_valid_boundaries, is_valid_menu_prefix,
     is_vertical_border_char,

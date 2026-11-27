@@ -708,6 +708,16 @@ mod external_bench;
             self.assertIn("ALREADY_INJECTED", second.stdout + second.stderr)
             self.assertEqual(snapshot_tree(upstream), after_first)
 
+    def test_hover_cn_sources_avoid_crate_root_imports(self) -> None:
+        hover_src = REPO_ROOT / "crates" / "hover_cn" / "src"
+        for rs_file in sorted(hover_src.glob("*.rs")):
+            text = rs_file.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "crate::",
+                text,
+                msg=f"{rs_file.name} must use super::/self:: instead of crate:: so it compiles when injected as herdr's src/hover_cn/ submodule",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
