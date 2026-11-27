@@ -180,16 +180,10 @@ pub struct ScreenFrame {
     zones: Vec<ZoneRegion>,
 }
 
-struct RowSlice {
-    chars: Vec<char>,
-    char_start_col: Vec<u16>,
-    char_end_col: Vec<u16>,
-}
-
-pub(crate) struct StyledRowSlice {
+pub(crate) struct RowSlice {
     pub(crate) chars: Vec<char>,
     pub(crate) char_start_col: Vec<u16>,
-    pub(crate) styles: Vec<CellStyle>,
+    pub(crate) char_end_col: Vec<u16>,
 }
 
 impl ScreenFrame {
@@ -378,10 +372,10 @@ impl ScreenFrame {
         zone_idx: usize,
         start_col: u16,
         end_col: u16,
-    ) -> StyledRowSlice {
+    ) -> RowSlice {
         let mut chars = Vec::new();
         let mut char_start_col = Vec::new();
-        let mut styles = Vec::new();
+        let mut char_end_col = Vec::new();
 
         let mut c = start_col;
         while c < end_col {
@@ -394,9 +388,8 @@ impl ScreenFrame {
                 c += 1;
                 continue;
             }
+            let start = c;
             chars.push(cell.ch);
-            char_start_col.push(c);
-            styles.push(cell.style);
             c += 1;
             while c < end_col
                 && self.topmost_zone_idx(c, row) == Some(zone_idx)
@@ -404,12 +397,14 @@ impl ScreenFrame {
             {
                 c += 1;
             }
+            char_start_col.push(start);
+            char_end_col.push(c);
         }
 
-        StyledRowSlice {
+        RowSlice {
             chars,
             char_start_col,
-            styles,
+            char_end_col,
         }
     }
 }

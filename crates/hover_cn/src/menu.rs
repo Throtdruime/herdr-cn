@@ -1,8 +1,10 @@
-use super::dict::{HoverEntry, LoadedDictionaries};
+use super::dict::{AgentTarget, HoverEntry, LoadedDictionaries};
 use super::{
-    CellColor, CellStyle, FrameHoverOutput, MatchZone, ScreenFrame, StyledRowSlice,
-    find_menu_description_start, format_hover_bar, has_valid_boundaries, is_vertical_border_char,
+    FrameHoverOutput, MatchZone, Rect, RowSlice, ScreenFrame, find_menu_description_start,
+    format_hover_bar, has_valid_boundaries, is_vertical_border_char,
 };
+
+const MAX_GAP_LINES: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuSelection {
@@ -18,33 +20,144 @@ pub enum MenuSelection {
     },
 }
 
-enum CandidateKind<'a> {
-    BuiltIn(&'a HoverEntry),
-    Unmapped(String),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuDirection {
+    Below,
+    Above,
 }
 
-struct MenuCandidate<'a> {
-    row: u16,
+#[derive(Debug, Clone, Copy)]
+struct AgentSlashProfile {
+    indicators: &'static [char],
+    direction: MenuDirection,
+    allow_fallback_direction: bool,
+}
+
+fn agent_slash_profile(agent: &AgentTarget) -> AgentSlashProfile {
+    match agent.as_str() {
+        "agy" => AgentSlashProfile {
+            indicators: &['>'],
+            direction: MenuDirection::Below,
+            allow_fallback_direction: false,
+        },
+        "claude" => AgentSlashProfile {
+            indicators: &['❯'],
+            direction: MenuDirection::Below,
+            allow_fallback_direction: false,
+        },
+        "codex" => AgentSlashProfile {
+            indicators: &['›'],
+            direction: MenuDirection::Above,
+            allow_fallback_direction: false,
+        },
+        _ => AgentSlashProfile {
+            indicators: &['>', '❯', '›'],
+            direction: MenuDirection::Below,
+            allow_fallback_direction: true,
+        },
+    }
+}
+
+#[allow(dead_code)] // Consumed by unified agent mouse-hover integration
+#[derive(Debug, Clone)]
+pub(crate) struct PromptAnchor {
+    pub(crate) row: u16,
+    pub(crate) cmd_span: Option<(u16, u16)>,
+    pub(crate) command: Option<String>,
+}
+
+#[allow(dead_code)] // Span fields consumed by unified agent mouse-hover integration
+pub(crate) struct MenuRow<'a> {
+    pub(crate) row: u16,
     left_box_col: Option<u16>,
-    cmd_start_col: u16,
-    has_indicator: bool,
-    has_wide_gap: bool,
-    cmd_style: CellStyle,
-    base_bg: CellColor,
-    kind: CandidateKind<'a>,
+    pub(crate) cmd_start_col: u16,
+    pub(crate) cmd_end_col: u16,
+    pub(crate) hit_start_col: u16,
+    pub(crate) hit_end_col: u16,
+    pub(crate) command: String,
+    pub(crate) has_indicator: bool,
+    has_description: bool,
+    pub(crate) entry: Option<&'a HoverEntry>,
 }
 
-fn is_selection_indicator(ch: char) -> bool {
-    matches!(ch, '❯' | '>' | '›' | '▸' | '▶')
+#[allow(dead_code)] // `prompt_row` consumed by unified agent mouse-hover integration
+pub(crate) struct SlashRegion<'a> {
+    pub(crate) prompt_row: Option<PromptAnchor>,
+    pub(crate) menu_rows: Vec<MenuRow<'a>>,
+    pub(crate) selected_index: Option<usize>,
 }
 
-fn is_valid_selection_menu_prefix(prefix: &[char]) -> (bool, bool) {
+impl<'a> SlashRegion<'a> {
+    fn empty() -> Self {
+        Self {
+            prompt_row: None,
+            menu_rows: Vec::new(),
+            selected_index: None,
+        }
+    }
+
+    fn prompt_only(anchor: PromptAnchor) -> Self {
+        Self {
+            prompt_row: Some(anchor),
+            menu_rows: Vec::new(),
+            selected_index: None,
+        }
+    }
+}
+
+enum PromptLine {
+    Slash {
+        anchor: PromptAnchor,
+        has_args: bool,
+    },
+    NonSlash,
+}
+
+fn is_cmd_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ':')
+}
+
+fn is_horizontal_divider_char(ch: char) -> bool {
+    matches!(ch, '\u{2500}'..='\u{257F}' | '-' | '=' | '_')
+}
+
+fn is_scroll_hint_line(trimmed: &[char]) -> bool {
+    let text: String = trimmed.iter().collect();
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("more") {
+        return false;
+    }
+    let first = trimmed[0];
+    let starts_with_marker =
+        matches!(first, '↑' | '↓' | '▲' | '▼' | '⌃' | '⌄' | '…' | '.' | '(')
+            || first.is_ascii_digit();
+    let has_digit = trimmed.iter().any(|ch| ch.is_ascii_digit());
+    starts_with_marker && has_digit
+}
+
+fn is_gap_line(slice: &RowSlice) -> bool {
+    let trimmed: Vec<char> = slice
+        .chars
+        .iter()
+        .copied()
+        .filter(|&ch| !ch.is_whitespace() && !is_vertical_border_char(ch))
+        .collect();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.iter().all(|&ch| is_horizontal_divider_char(ch)) {
+        return true;
+    }
+    is_scroll_hint_line(&trimmed)
+}
+
+fn is_valid_menu_prefix_for_profile(prefix: &[char], indicators: &[char]) -> (bool, bool) {
     let mut indicator_count = 0usize;
     for &ch in prefix {
         if ch.is_whitespace() {
             continue;
         }
-        if is_selection_indicator(ch) {
+        if indicators.contains(&ch) {
             indicator_count += 1;
             if indicator_count > 1 {
                 return (false, false);
@@ -56,53 +169,91 @@ fn is_valid_selection_menu_prefix(prefix: &[char]) -> (bool, bool) {
     (true, indicator_count == 1)
 }
 
-fn is_unmapped_cmd_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ':')
-}
+fn parse_prompt_line(slice: &RowSlice, row: u16, indicators: &[char]) -> Option<PromptLine> {
+    let chars = &slice.chars;
+    let mut idx = chars.iter().position(|ch| !ch.is_whitespace())?;
 
-fn build_candidate<'a>(
-    slice: &StyledRowSlice,
-    row: u16,
-    pos: usize,
-    has_wide_gap: bool,
-    kind: CandidateKind<'a>,
-) -> Option<MenuCandidate<'a>> {
-    let left_box_idx = (0..pos)
-        .rev()
-        .find(|&i| is_vertical_border_char(slice.chars[i]));
-    let prefix_start = left_box_idx.map(|i| i + 1).unwrap_or(0);
-    let (prefix_ok, has_indicator) = is_valid_selection_menu_prefix(&slice.chars[prefix_start..pos]);
-    if !prefix_ok {
+    if is_vertical_border_char(chars[idx]) {
+        idx += 1;
+        while idx < chars.len() && chars[idx].is_whitespace() {
+            idx += 1;
+        }
+        if idx >= chars.len() {
+            return None;
+        }
+    }
+
+    if !indicators.contains(&chars[idx]) {
+        return None;
+    }
+    idx += 1;
+
+    // Require end-of-line, right border, or whitespace immediately after the prompt indicator
+    if idx < chars.len() && !chars[idx].is_whitespace() && !is_vertical_border_char(chars[idx]) {
         return None;
     }
 
-    let left_box_col = left_box_idx.map(|i| slice.char_start_col[i]);
-    let base_bg = left_box_idx
-        .map(|i| slice.styles[i].bg)
-        .unwrap_or(CellColor::Default);
+    while idx < chars.len() && chars[idx].is_whitespace() {
+        idx += 1;
+    }
 
-    Some(MenuCandidate {
-        row,
-        left_box_col,
-        cmd_start_col: slice.char_start_col[pos],
-        has_indicator,
-        has_wide_gap,
-        cmd_style: slice.styles[pos],
-        base_bg,
-        kind,
+    if idx >= chars.len() || is_vertical_border_char(chars[idx]) {
+        return Some(PromptLine::NonSlash);
+    }
+
+    if chars[idx] != '/' {
+        return Some(PromptLine::NonSlash);
+    }
+
+    let slash_pos = idx;
+    let mut end = slash_pos + 1;
+    let mut command = None;
+    let mut cmd_span = None;
+
+    if let Some(&first_after) = chars.get(end) {
+        if first_after.is_ascii_alphanumeric() {
+            end += 1;
+            while end < chars.len() && is_cmd_char(chars[end]) {
+                end += 1;
+            }
+            if !has_valid_boundaries(chars, slash_pos, end, &chars[slash_pos..end]) {
+                return Some(PromptLine::NonSlash);
+            }
+            command = Some(chars[slash_pos..end].iter().collect());
+            cmd_span = Some((slice.char_start_col[slash_pos], slice.char_end_col[end - 1]));
+        } else if !first_after.is_whitespace() && !is_vertical_border_char(first_after) {
+            return Some(PromptLine::NonSlash);
+        }
+    }
+
+    let mut rest = end;
+    while rest < chars.len() && chars[rest].is_whitespace() {
+        rest += 1;
+    }
+    let has_args = rest < chars.len() && !is_vertical_border_char(chars[rest]);
+
+    Some(PromptLine::Slash {
+        anchor: PromptAnchor {
+            row,
+            cmd_span,
+            command,
+        },
+        has_args,
     })
 }
 
 fn parse_menu_candidate<'a>(
-    slice: &StyledRowSlice,
+    slice: &RowSlice,
     row: u16,
+    indicators: &[char],
     entries: &'a [HoverEntry],
-) -> Option<MenuCandidate<'a>> {
-    for pos in 0..slice.chars.len() {
-        if slice.chars[pos] != '/' {
+) -> Option<MenuRow<'a>> {
+    let chars = &slice.chars;
+    for pos in 0..chars.len() {
+        if chars[pos] != '/' {
             continue;
         }
-        let Some(&first_after) = slice.chars.get(pos + 1) else {
+        let Some(&first_after) = chars.get(pos + 1) else {
             continue;
         };
         if !first_after.is_ascii_alphanumeric() {
@@ -110,38 +261,72 @@ fn parse_menu_candidate<'a>(
         }
 
         let mut end = pos + 2;
-        while end < slice.chars.len() && is_unmapped_cmd_char(slice.chars[end]) {
+        while end < chars.len() && is_cmd_char(chars[end]) {
             end += 1;
         }
-        if !has_valid_boundaries(&slice.chars, pos, end, &slice.chars[pos..end]) {
+        if !has_valid_boundaries(chars, pos, end, &chars[pos..end]) {
             continue;
         }
 
-        // Require whitespace followed by non-empty description text (excludes bare prompts like `> /com`).
-        let Some(desc_rel_start) = find_menu_description_start(&slice.chars[end..]) else {
+        let left_box_idx = (0..pos).rev().find(|&i| is_vertical_border_char(chars[i]));
+        let prefix_start = left_box_idx.map(|i| i + 1).unwrap_or(0);
+        let (prefix_ok, has_indicator) =
+            is_valid_menu_prefix_for_profile(&chars[prefix_start..pos], indicators);
+        if !prefix_ok {
             continue;
-        };
-        let has_wide_gap = desc_rel_start >= 2;
-
-        let command: String = slice.chars[pos..end].iter().collect();
-        let kind = match entries.iter().find(|entry| entry.en == command) {
-            Some(entry) => CandidateKind::BuiltIn(entry),
-            None => CandidateKind::Unmapped(command),
-        };
-        if let Some(candidate) = build_candidate(slice, row, pos, has_wide_gap, kind) {
-            return Some(candidate);
         }
+
+        let right_box_idx = (end..chars.len()).find(|&i| is_vertical_border_char(chars[i]));
+        let search_end = right_box_idx.unwrap_or(chars.len());
+        let has_description = find_menu_description_start(&chars[end..search_end]).is_some();
+
+        let hit_start_col = match left_box_idx {
+            Some(lb) => slice.char_end_col[lb],
+            None => {
+                let first_non_ws = (0..=pos)
+                    .find(|&i| !chars[i].is_whitespace())
+                    .unwrap_or(pos);
+                slice.char_start_col[first_non_ws]
+            }
+        };
+        let hit_end_col = match (left_box_idx, right_box_idx) {
+            (Some(_), Some(rb)) => slice.char_start_col[rb],
+            _ => {
+                let last_non_ws = (pos..search_end)
+                    .rev()
+                    .find(|&i| !chars[i].is_whitespace())
+                    .unwrap_or(end - 1);
+                slice.char_end_col[last_non_ws]
+            }
+        };
+
+        let command: String = chars[pos..end].iter().collect();
+        let entry = entries.iter().find(|entry| entry.en == command);
+
+        return Some(MenuRow {
+            row,
+            left_box_col: left_box_idx.map(|i| slice.char_start_col[i]),
+            cmd_start_col: slice.char_start_col[pos],
+            cmd_end_col: slice.char_end_col[end - 1],
+            hit_start_col,
+            hit_end_col,
+            command,
+            has_indicator,
+            has_description,
+            entry,
+        });
     }
     None
 }
 
-fn find_unique_match<F>(block: &[MenuCandidate<'_>], pred: F) -> Option<usize>
-where
-    F: Fn(&MenuCandidate<'_>) -> bool,
-{
+fn is_aligned_neighbor(prev: &MenuRow<'_>, next: &MenuRow<'_>) -> bool {
+    prev.left_box_col == next.left_box_col && prev.cmd_start_col.abs_diff(next.cmd_start_col) <= 2
+}
+
+fn find_unique_indicator(rows: &[MenuRow<'_>]) -> Option<usize> {
     let mut found = None;
-    for (idx, item) in block.iter().enumerate() {
-        if pred(item) {
+    for (idx, row) in rows.iter().enumerate() {
+        if row.has_indicator {
             if found.is_some() {
                 return None;
             }
@@ -151,115 +336,234 @@ where
     found
 }
 
-fn find_unique_outlier<T: Copy + Eq>(values: &[T]) -> Option<usize> {
-    if values.len() < 3 {
-        return None;
+fn is_valid_menu_block(block: &[MenuRow<'_>]) -> bool {
+    match block.len() {
+        0 => false,
+        1 => block[0].has_description,
+        _ => true,
     }
-    let majority = if values[0] == values[1] || values[0] == values[2] {
-        values[0]
-    } else if values[1] == values[2] {
-        values[1]
-    } else {
-        return None;
-    };
-
-    let mut outlier = None;
-    for (idx, &val) in values.iter().enumerate() {
-        if val != majority {
-            if outlier.is_some() {
-                return None;
-            }
-            outlier = Some(idx);
-        }
-    }
-    outlier
 }
 
-fn resolve_block_base_bg(
-    frame: &ScreenFrame,
-    focused_idx: usize,
-    start_row: u16,
-    end_row: u16,
-    block: &[MenuCandidate<'_>],
-) -> CellColor {
-    if let Some(first) = block.first() {
-        if first.left_box_col.is_some() {
-            return first.base_bg;
-        }
-        let sample_col = first.cmd_start_col;
-        if first.row > start_row {
-            let above = first.row - 1;
-            if frame.topmost_zone_idx(sample_col, above) == Some(focused_idx) {
-                return frame.cell_at(above, sample_col).style.bg;
+fn scan_below<'a>(
+    rows: &[(u16, RowSlice)],
+    indicators: &[char],
+    entries: &'a [HoverEntry],
+) -> SlashRegion<'a> {
+    if rows.is_empty() {
+        return SlashRegion::empty();
+    }
+
+    let mut i = rows.len() - 1;
+    loop {
+        let (row_num, ref slice) = rows[i];
+
+        if let Some(first_cand) = parse_menu_candidate(slice, row_num, indicators, entries) {
+            let mut has_ind = first_cand.has_indicator;
+            let mut block = vec![first_cand];
+            let mut top = i;
+
+            while top > 0 {
+                let prev_idx = top - 1;
+                let (prev_row, ref prev_slice) = rows[prev_idx];
+
+                // If the menu block already has an indicator and the row immediately above is an
+                // active slash prompt (no args/description), stop so it pairs as the Prompt Anchor.
+                if has_ind
+                    && matches!(
+                        parse_prompt_line(prev_slice, prev_row, indicators),
+                        Some(PromptLine::Slash {
+                            has_args: false,
+                            ..
+                        })
+                    )
+                {
+                    break;
+                }
+
+                let Some(next_cand) = parse_menu_candidate(prev_slice, prev_row, indicators, entries)
+                else {
+                    break;
+                };
+                if !is_aligned_neighbor(block.last().unwrap(), &next_cand) {
+                    break;
+                }
+                has_ind |= next_cand.has_indicator;
+                block.push(next_cand);
+                top = prev_idx;
             }
-        }
-        if let Some(last) = block.last() {
-            if last.row + 1 < end_row {
-                let below = last.row + 1;
-                if frame.topmost_zone_idx(sample_col, below) == Some(focused_idx) {
-                    return frame.cell_at(below, sample_col).style.bg;
+
+            block.reverse();
+
+            if is_valid_menu_block(&block) && top > 0 {
+                let mut check = top - 1;
+                let mut gap_count = 0usize;
+                loop {
+                    let (check_row, ref check_slice) = rows[check];
+                    if let Some(PromptLine::Slash {
+                        anchor,
+                        has_args: false,
+                    }) = parse_prompt_line(check_slice, check_row, indicators)
+                    {
+                        let selected_index = find_unique_indicator(&block);
+                        return SlashRegion {
+                            prompt_row: Some(anchor),
+                            menu_rows: block,
+                            selected_index,
+                        };
+                    }
+                    if gap_count < MAX_GAP_LINES && is_gap_line(check_slice) && check > 0 {
+                        gap_count += 1;
+                        check -= 1;
+                    } else {
+                        break;
+                    }
                 }
             }
+
+            // Unpaired candidate block at the bottom of the pane: immediately declare no open
+            // menu rather than scanning upward into historical chat/transcript rows. Preserve
+            // any active slash prompt found in the block (e.g. `> /model sonnet`) for mouse hover.
+            for idx in (top..=i).rev() {
+                let (r, ref s) = rows[idx];
+                if let Some(PromptLine::Slash { anchor, .. }) = parse_prompt_line(s, r, indicators)
+                {
+                    return SlashRegion::prompt_only(anchor);
+                }
+            }
+            return SlashRegion::empty();
         }
+
+        if let Some(prompt) = parse_prompt_line(slice, row_num, indicators) {
+            return match prompt {
+                PromptLine::Slash { anchor, .. } => SlashRegion::prompt_only(anchor),
+                PromptLine::NonSlash => SlashRegion::empty(),
+            };
+        }
+
+        if i == 0 {
+            break;
+        }
+        i -= 1;
     }
-    CellColor::Default
+
+    SlashRegion::empty()
 }
 
-fn select_index_in_block(block: &[MenuCandidate<'_>], base_bg: CellColor) -> Option<usize> {
-    if block.is_empty() {
-        return None;
+fn scan_above<'a>(
+    rows: &[(u16, RowSlice)],
+    indicators: &[char],
+    entries: &'a [HoverEntry],
+) -> SlashRegion<'a> {
+    if rows.is_empty() {
+        return SlashRegion::empty();
     }
 
-    // 1. Unique left selection indicator (e.g. `❯`, `>`, `›`, `▸`, `▶`)
-    if let Some(idx) = find_unique_match(block, |c| c.has_indicator) {
-        return Some(idx);
+    for i in (0..rows.len()).rev() {
+        let (row_num, ref slice) = rows[i];
+        let Some(prompt) = parse_prompt_line(slice, row_num, indicators) else {
+            continue;
+        };
+
+        let PromptLine::Slash { anchor, has_args } = prompt else {
+            return SlashRegion::empty();
+        };
+
+        if has_args || i == 0 {
+            return SlashRegion::prompt_only(anchor);
+        }
+
+        let mut idx = i - 1;
+        let mut gap_count = 0usize;
+        while is_gap_line(&rows[idx].1) {
+            gap_count += 1;
+            if gap_count > MAX_GAP_LINES || idx == 0 {
+                return SlashRegion::prompt_only(anchor);
+            }
+            idx -= 1;
+        }
+
+        let Some(first_cand) = parse_menu_candidate(&rows[idx].1, rows[idx].0, indicators, entries)
+        else {
+            return SlashRegion::prompt_only(anchor);
+        };
+
+        let mut block = vec![first_cand];
+        let mut cursor = idx;
+        while cursor > 0 {
+            cursor -= 1;
+            let (cand_row, ref cand_slice) = rows[cursor];
+            let Some(next_cand) = parse_menu_candidate(cand_slice, cand_row, indicators, entries)
+            else {
+                break;
+            };
+            if !is_aligned_neighbor(block.last().unwrap(), &next_cand) {
+                break;
+            }
+            block.push(next_cand);
+        }
+
+        block.reverse();
+        if !is_valid_menu_block(&block) {
+            return SlashRegion::prompt_only(anchor);
+        }
+
+        let selected_index = find_unique_indicator(&block);
+        return SlashRegion {
+            prompt_row: Some(anchor),
+            menu_rows: block,
+            selected_index,
+        };
     }
 
-    // 2. Single-row filtered menu: requires an explicit highlight style
-    if block.len() == 1 {
-        let style = block[0].cmd_style;
-        let is_highlighted = style.is_reversed()
-            || style.bg != base_bg
-            || (style.fg != CellColor::Default && !style.is_dim())
-            || style.is_bold();
-        return is_highlighted.then_some(0);
+    SlashRegion::empty()
+}
+
+pub(crate) fn detect_pane_slash_region<'a>(
+    frame: &ScreenFrame,
+    zone_idx: usize,
+    rect: Rect,
+    agent: &AgentTarget,
+    entries: &'a [HoverEntry],
+) -> SlashRegion<'a> {
+    let start_row = rect.row.min(frame.rows());
+    let end_row = rect.row.saturating_add(rect.height).min(frame.rows());
+    let start_col = rect.col.min(frame.cols());
+    let end_col = rect.col.saturating_add(rect.width).min(frame.cols());
+    if start_row >= end_row || start_col >= end_col {
+        return SlashRegion::empty();
     }
 
-    // 3. Multi-row relative style comparison (strongest visual signals first)
-    if let Some(idx) = find_unique_match(block, |c| c.cmd_style.is_reversed()) {
-        return Some(idx);
+    let rows: Vec<(u16, RowSlice)> = (start_row..end_row)
+        .map(|row| {
+            (
+                row,
+                frame.extract_zone_row_slice(row, zone_idx, start_col, end_col),
+            )
+        })
+        .collect();
+
+    let profile = agent_slash_profile(agent);
+    let primary = match profile.direction {
+        MenuDirection::Below => scan_below(&rows, profile.indicators, entries),
+        MenuDirection::Above => scan_above(&rows, profile.indicators, entries),
+    };
+
+    if !primary.menu_rows.is_empty() || !profile.allow_fallback_direction {
+        return primary;
     }
 
-    // Prefer a unique non-default bg first so a shaded input box above a borderless menu cannot invert selection.
-    if let Some(idx) = find_unique_match(block, |c| c.cmd_style.bg != CellColor::Default) {
-        return Some(idx);
-    }
-    if let Some(idx) = find_unique_match(block, |c| c.cmd_style.bg != base_bg) {
-        return Some(idx);
-    }
-    let bgs: Vec<CellColor> = block.iter().map(|c| c.cmd_style.bg).collect();
-    if let Some(idx) = find_unique_outlier(&bgs) {
-        return Some(idx);
-    }
+    let secondary = match profile.direction {
+        MenuDirection::Below => scan_above(&rows, profile.indicators, entries),
+        MenuDirection::Above => scan_below(&rows, profile.indicators, entries),
+    };
 
-    if let Some(idx) = find_unique_match(block, |c| {
-        c.cmd_style.fg != CellColor::Default && !c.cmd_style.is_dim()
-    }) {
-        return Some(idx);
+    if !secondary.menu_rows.is_empty() {
+        secondary
+    } else if primary.prompt_row.is_some() {
+        primary
+    } else {
+        secondary
     }
-    let fgs: Vec<CellColor> = block.iter().map(|c| c.cmd_style.fg).collect();
-    if let Some(idx) = find_unique_outlier(&fgs) {
-        return Some(idx);
-    }
-
-    if let Some(idx) = find_unique_match(block, |c| c.cmd_style.is_bold()) {
-        return Some(idx);
-    }
-    if let Some(idx) = find_unique_match(block, |c| !c.cmd_style.is_dim()) {
-        return Some(idx);
-    }
-
-    None
 }
 
 pub(crate) fn detect_focused_menu_selection(
@@ -279,76 +583,29 @@ pub(crate) fn detect_focused_menu_selection(
         return MenuSelection::None;
     }
 
-    let start_row = rect.row.min(frame.rows());
-    let end_row = rect.row.saturating_add(rect.height).min(frame.rows());
-    let start_col = rect.col.min(frame.cols());
-    let end_col = rect.col.saturating_add(rect.width).min(frame.cols());
-    if start_row >= end_row || start_col >= end_col {
+    let region = detect_pane_slash_region(frame, focused_idx, rect, agent, entries);
+    let Some(sel_idx) = region.selected_index else {
         return MenuSelection::None;
+    };
+    let Some(selected) = region.menu_rows.get(sel_idx) else {
+        return MenuSelection::None;
+    };
+
+    match selected.entry {
+        Some(entry) => MenuSelection::Matched {
+            row: selected.row,
+            command: entry.en.clone(),
+            output: FrameHoverOutput {
+                bar_height,
+                bar_text: format_hover_bar(entry, bar_cols),
+                hit_span: None,
+                underline_span: None,
+                matched_key: Some(entry.en.clone()),
+            },
+        },
+        None => MenuSelection::Unmapped {
+            row: selected.row,
+            command: selected.command.clone(),
+        },
     }
-
-    let mut blocks: Vec<Vec<MenuCandidate<'_>>> = Vec::new();
-    let mut current: Vec<MenuCandidate<'_>> = Vec::new();
-
-    for row in start_row..end_row {
-        let slice = frame.extract_zone_row_slice(row, focused_idx, start_col, end_col);
-        let parsed = parse_menu_candidate(&slice, row, entries);
-
-        match parsed {
-            Some(candidate) => {
-                let belongs = current.last().is_some_and(|prev| {
-                    prev.row + 1 == candidate.row
-                        && prev.left_box_col == candidate.left_box_col
-                        && prev.cmd_start_col.abs_diff(candidate.cmd_start_col) <= 2
-                });
-                if !belongs && !current.is_empty() {
-                    blocks.push(std::mem::take(&mut current));
-                }
-                current.push(candidate);
-            }
-            None => {
-                if !current.is_empty() {
-                    blocks.push(std::mem::take(&mut current));
-                }
-            }
-        }
-    }
-    if !current.is_empty() {
-        blocks.push(current);
-    }
-
-    for block in blocks.into_iter().rev() {
-        let has_builtin = block
-            .iter()
-            .any(|item| matches!(item.kind, CandidateKind::BuiltIn(_)));
-        if block.len() == 1 {
-            let only = &block[0];
-            if !has_builtin || (only.left_box_col.is_none() && !only.has_wide_gap) {
-                continue;
-            }
-        }
-        let base_bg = resolve_block_base_bg(frame, focused_idx, start_row, end_row, &block);
-        if let Some(sel_idx) = select_index_in_block(&block, base_bg) {
-            let selected = &block[sel_idx];
-            return match &selected.kind {
-                CandidateKind::BuiltIn(entry) => MenuSelection::Matched {
-                    row: selected.row,
-                    command: entry.en.clone(),
-                    output: FrameHoverOutput {
-                        bar_height,
-                        bar_text: format_hover_bar(entry, bar_cols),
-                        hit_span: None,
-                        underline_span: None,
-                        matched_key: Some(entry.en.clone()),
-                    },
-                },
-                CandidateKind::Unmapped(command) => MenuSelection::Unmapped {
-                    row: selected.row,
-                    command: command.clone(),
-                },
-            };
-        }
-    }
-
-    MenuSelection::None
 }
