@@ -983,11 +983,12 @@ zh = "查看帮助列表"
 
         state.set_snapshot(Box::new(test_snapshot(Some("agy"))));
         state.set_pane_surface(test_surface(&[
+            "  > /",
             "  /compact    Compact conversation history",
             "  plain text line",
         ]));
 
-        // Initial frame shows idle Hover Mode status on bottom row 23
+        // Initial frame shows idle Hover Mode status on bottom row 23 (no indicator selected)
         let idle = state.compose(110, 24).expect("idle frame");
         assert!(
             row_text(&idle.frame, 23).contains("悬停译文：宿主+代理"),
@@ -1017,7 +1018,7 @@ zh = "查看帮助列表"
         let move_agent = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 20,
-            row: pane_rect.y,
+            row: pane_rect.y + 1,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(move_agent.repaint);
@@ -1047,7 +1048,7 @@ zh = "查看帮助列表"
             surface_revision: 2,
             rows: vec![crate::protocol::PaneSurfacePatchRow {
                 x: 0,
-                y: 1,
+                y: 2,
                 cells: patched_cells,
             }],
             panes: vec![pane_desc],
@@ -1057,7 +1058,7 @@ zh = "查看帮助列表"
         let hover_patch = crate::protocol::PaneSurfacePatch {
             rows: vec![crate::protocol::PaneSurfacePatchRow {
                 x: 0,
-                y: 0,
+                y: 1,
                 cells: Vec::new(),
             }],
             ..non_hover_patch.clone()
@@ -1070,7 +1071,7 @@ zh = "查看帮助列表"
         let move_patched = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 18,
-            row: pane_rect.y + 1,
+            row: pane_rect.y + 2,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(
@@ -1178,9 +1179,10 @@ zh = "查看帮助列表"
 
         state.set_snapshot(Box::new(test_snapshot(Some("agy"))));
         state.set_pane_surface(test_surface(&[
+            "  chat prose mentioning /compact in history",
+            "  > /compact",
             "  /compact    Compact conversation history",
-            "  plain text line",
-            "  /compact    Compact conversation history",
+            "  /help       Show available commands",
         ]));
 
         let idle = state.compose(110, 24).expect("idle frame");
@@ -1214,7 +1216,7 @@ zh = "查看帮助列表"
         let move_menu = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 20,
-            row: pane_rect.y,
+            row: pane_rect.y + 2,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(move_menu.repaint);
@@ -1224,34 +1226,60 @@ zh = "查看帮助列表"
             underlined_cols(&menu_frame.frame, 0).is_empty(),
             "old host underline must be cleared"
         );
-        let expected_cmd_cols: Vec<u16> = (pane_rect.x + 2..pane_rect.x + 10).collect();
+        let expected_menu_cmd_cols: Vec<u16> = (pane_rect.x + 2..pane_rect.x + 10).collect();
         assert_eq!(
-            underlined_cols(&menu_frame.frame, pane_rect.y),
-            expected_cmd_cols,
+            underlined_cols(&menu_frame.frame, pane_rect.y + 2),
+            expected_menu_cmd_cols,
             "only /compact token should be underlined when hovering menu description"
         );
 
-        // 3. Moving directly to another occurrence of the SAME token ("/compact" on row +2)
-        // keeps identical bar_text but MUST repaint and move underline to the new row.
+        // 3. Moving directly to the SAME token ("/compact") on the active Prompt Anchor input line
+        //    (row +1: "  > /compact") keeps identical bar_text but MUST repaint and move underline.
+        let expected_prompt_cmd_cols: Vec<u16> = (pane_rect.x + 4..pane_rect.x + 12).collect();
         let move_same_key = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 6,
+            row: pane_rect.y + 1,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(
+            move_same_key.repaint,
+            "moving from menu /compact to active Prompt Anchor /compact must repaint to move underline"
+        );
+        let moved_frame = state.compose(110, 24).expect("moved same-key frame");
+        assert!(underlined_cols(&moved_frame.frame, pane_rect.y + 2).is_empty());
+        assert_eq!(
+            underlined_cols(&moved_frame.frame, pane_rect.y + 1),
+            expected_prompt_cmd_cols
+        );
+
+        // 4. Moving to chat prose `/compact` (row +0) MUST clear underline and NOT match
+        let move_prose = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 26,
+            row: pane_rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_prose.repaint);
+        let prose_frame = state.compose(110, 24).expect("prose frame");
+        assert!(underlined_cols(&prose_frame.frame, pane_rect.y).is_empty());
+        assert!(underlined_cols(&prose_frame.frame, pane_rect.y + 1).is_empty());
+        assert!(row_text(&prose_frame.frame, 23).contains("悬停译文：宿主+代理"));
+
+        // 5. Partial surface patch touching the underlined menu row must block fast-path so full compose
+        //    keeps underline when token remains and clears it cleanly when token disappears.
+        let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 20,
             row: pane_rect.y + 2,
             modifiers: KeyModifiers::empty(),
         })]);
-        assert!(
-            move_same_key.repaint,
-            "moving between two occurrences of the same entry must repaint to move underline"
-        );
-        let moved_frame = state.compose(110, 24).expect("moved same-key frame");
-        assert!(underlined_cols(&moved_frame.frame, pane_rect.y).is_empty());
+        let before_patch = state.compose(110, 24).expect("before patch frame");
         assert_eq!(
-            underlined_cols(&moved_frame.frame, pane_rect.y + 2),
-            expected_cmd_cols
+            underlined_cols(&before_patch.frame, pane_rect.y + 2),
+            expected_menu_cmd_cols
         );
 
-        // 4. Partial surface patch touching the underlined row must block fast-path so full compose
-        // keeps underline when token remains and clears it cleanly when token disappears.
         let pane_desc = state
             .pane_surface
             .as_ref()
@@ -1282,7 +1310,7 @@ zh = "查看帮助列表"
         let repainted_still = state.compose(110, 24).expect("repainted after patch");
         assert_eq!(
             underlined_cols(&repainted_still.frame, pane_rect.y + 2),
-            expected_cmd_cols,
+            expected_menu_cmd_cols,
             "underline must not be lost after patching the underlined row"
         );
 
@@ -1313,64 +1341,64 @@ zh = "查看帮助列表"
             "no stale underline may remain when patched row no longer matches"
         );
 
-        // 5. Re-hover row 0 `/compact`, then move mouse onto blank row -> clears underline
+        // 6. Hover active Prompt Anchor `/compact` (row +1), then move onto blank row -> clears underline
         let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
-            column: pane_rect.x + 5,
-            row: pane_rect.y,
+            column: pane_rect.x + 6,
+            row: pane_rect.y + 1,
             modifiers: KeyModifiers::empty(),
         })]);
         let hovered_again = state.compose(110, 24).expect("re-hover frame");
         assert_eq!(
-            underlined_cols(&hovered_again.frame, pane_rect.y),
-            expected_cmd_cols
+            underlined_cols(&hovered_again.frame, pane_rect.y + 1),
+            expected_prompt_cmd_cols
         );
 
         let leave = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 5,
-            row: pane_rect.y + 1,
+            row: pane_rect.y + 2,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(leave.repaint);
         let left_frame = state.compose(110, 24).expect("left frame");
-        assert!(underlined_cols(&left_frame.frame, pane_rect.y).is_empty());
+        assert!(underlined_cols(&left_frame.frame, pane_rect.y + 1).is_empty());
 
-        // 6. OuterFocusLost while hovering -> repaints and clears underline
+        // 7. OuterFocusLost while hovering -> repaints and clears underline
         let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
-            column: pane_rect.x + 5,
-            row: pane_rect.y,
+            column: pane_rect.x + 6,
+            row: pane_rect.y + 1,
             modifiers: KeyModifiers::empty(),
         })]);
         let before_blur = state.compose(110, 24).expect("before blur");
         assert_eq!(
-            underlined_cols(&before_blur.frame, pane_rect.y),
-            expected_cmd_cols
+            underlined_cols(&before_blur.frame, pane_rect.y + 1),
+            expected_prompt_cmd_cols
         );
         let blur = state.handle_raw_events(vec![RawInputEvent::OuterFocusLost]);
         assert!(blur.repaint);
         let blurred_frame = state.compose(110, 24).expect("blurred frame");
-        assert!(underlined_cols(&blurred_frame.frame, pane_rect.y).is_empty());
+        assert!(underlined_cols(&blurred_frame.frame, pane_rect.y + 1).is_empty());
 
-        // 7. Toggling HoverMode (all_enabled -> host_only) while hovering agent command clears underline
+        // 8. Toggling HoverMode (all_enabled -> host_only) while hovering agent command clears underline
         let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
-            column: pane_rect.x + 5,
-            row: pane_rect.y,
+            column: pane_rect.x + 6,
+            row: pane_rect.y + 1,
             modifiers: KeyModifiers::empty(),
         })]);
         let before_toggle = state.compose(110, 24).expect("before toggle");
         assert_eq!(
-            underlined_cols(&before_toggle.frame, pane_rect.y),
-            expected_cmd_cols
+            underlined_cols(&before_toggle.frame, pane_rect.y + 1),
+            expected_prompt_cmd_cols
         );
         let prefix = RawInputEvent::Key(TerminalKey::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
         let toggle = RawInputEvent::Key(TerminalKey::new(KeyCode::Char('t'), KeyModifiers::empty()));
         let toggled = state.handle_raw_events(vec![prefix, toggle]);
         assert!(toggled.repaint);
         let after_toggle = state.compose(110, 24).expect("after toggle");
-        assert!(underlined_cols(&after_toggle.frame, pane_rect.y).is_empty());
+        assert!(underlined_cols(&after_toggle.frame, pane_rect.y + 1).is_empty());
     }
 
     fn styled_surface_row_cells(text: &str, style: Style) -> Vec<crate::protocol::CellData> {
@@ -1424,14 +1452,14 @@ zh = "查看帮助列表"
         state.set_snapshot(Box::new(snap));
 
         // Build a 2-pane surface (80x8): pane_1 on left (0..45), pane_2 on right (45..80).
-        // pane_1 has a background-highlighted slash menu (codex/agy style) selecting row 0 (`/compact`).
+        // pane_1 has a real Prompt Anchor (`> /`) + agy slash menu selecting row 1 (`> /compact`).
         let normal = Style::default();
-        let selected_bg = Style::default().bg(ratatui::style::Color::Indexed(238));
         let mut surface_buf = Buffer::empty(Rect::new(0, 0, 80, 8));
-        surface_buf.set_string(0, 0, "  /compact   Compact conversation history ", selected_bg);
-        surface_buf.set_string(0, 1, "  /help      Show available commands      ", normal);
-        surface_buf.set_string(0, 2, "  /my-skill  Custom local workflow        ", normal);
-        surface_buf.set_string(0, 4, "  plain output line                       ", normal);
+        surface_buf.set_string(0, 0, "  > /                                     ", normal);
+        surface_buf.set_string(0, 1, "> /compact   Compact conversation history ", normal);
+        surface_buf.set_string(0, 2, "  /help      Show available commands      ", normal);
+        surface_buf.set_string(0, 3, "  /my-skill  Custom local workflow        ", normal);
+        surface_buf.set_string(0, 5, "  plain output line                       ", normal);
         surface_buf.set_string(45, 0, "  unfocused pane output            ", normal);
 
         let pane1_desc = PaneSurfacePane {
@@ -1524,7 +1552,7 @@ zh = "查看帮助列表"
         let move_blank = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 5,
-            row: pane_rect.y + 4,
+            row: pane_rect.y + 5,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(move_blank.repaint);
@@ -1535,13 +1563,13 @@ zh = "查看帮助列表"
         let move_skill = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
             column: pane_rect.x + 5,
-            row: pane_rect.y + 2,
+            row: pane_rect.y + 3,
             modifiers: KeyModifiers::empty(),
         })]);
         assert!(!move_skill.repaint);
 
         // 4. Move mouse back to "spaces" (underline active), then send PaneSurfacePatch on focused pane
-        //    moving background highlight from /compact (row 0) to /help (row 1) -> must block fast-path,
+        //    moving agy indicator from /compact (row 1) to /help (row 2) -> must block fast-path,
         //    switch Hover Bar to /help, and clear "spaces" underline!
         let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
@@ -1563,7 +1591,7 @@ zh = "查看帮助列表"
             rows: vec![
                 crate::protocol::PaneSurfacePatchRow {
                     x: 0,
-                    y: 0,
+                    y: 1,
                     cells: styled_surface_row_cells(
                         "  /compact   Compact conversation history ",
                         normal,
@@ -1571,10 +1599,10 @@ zh = "查看帮助列表"
                 },
                 crate::protocol::PaneSurfacePatchRow {
                     x: 0,
-                    y: 1,
+                    y: 2,
                     cells: styled_surface_row_cells(
-                        "  /help      Show available commands      ",
-                        selected_bg,
+                        "> /help      Show available commands      ",
+                        normal,
                     ),
                 },
             ],
@@ -1596,7 +1624,7 @@ zh = "查看帮助列表"
             "menu change must clear old host underline"
         );
 
-        // 5. Patch moving menu selection to Skill (/my-skill, row 2) while mouse stays stationary on "spaces"
+        // 5. Patch moving menu selection to Skill (/my-skill, row 3) while mouse stays stationary on "spaces"
         //    -> blocks fast-path, clears bar to idle (does NOT fall back to stationary mouse), no underline
         let patch_select_skill = crate::protocol::PaneSurfacePatch {
             boot_id: "boot-cn".into(),
@@ -1606,7 +1634,7 @@ zh = "查看帮助列表"
             rows: vec![
                 crate::protocol::PaneSurfacePatchRow {
                     x: 0,
-                    y: 1,
+                    y: 2,
                     cells: styled_surface_row_cells(
                         "  /help      Show available commands      ",
                         normal,
@@ -1614,10 +1642,10 @@ zh = "查看帮助列表"
                 },
                 crate::protocol::PaneSurfacePatchRow {
                     x: 0,
-                    y: 2,
+                    y: 3,
                     cells: styled_surface_row_cells(
-                        "  /my-skill  Custom local workflow        ",
-                        selected_bg,
+                        "> /my-skill  Custom local workflow        ",
+                        normal,
                     ),
                 },
             ],
@@ -1636,7 +1664,7 @@ zh = "查看帮助列表"
         );
         assert!(underlined_cols(&after_skill.frame, 0).is_empty());
 
-        // 6. Unrelated patch on focused pane (row 4 output) MUST keep fast-path (no redundant full compose)
+        // 6. Unrelated patch on focused pane (row 5 output) MUST keep fast-path (no redundant full compose)
         let patch_unrelated = crate::protocol::PaneSurfacePatch {
             boot_id: "boot-cn".into(),
             projection_revision: 1,
@@ -1644,7 +1672,7 @@ zh = "查看帮助列表"
             surface_revision: 4,
             rows: vec![crate::protocol::PaneSurfacePatchRow {
                 x: 0,
-                y: 4,
+                y: 5,
                 cells: styled_surface_row_cells(
                     "  streaming log line 42                   ",
                     normal,
@@ -1658,18 +1686,25 @@ zh = "查看帮助列表"
             crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(Some(_))
         ));
 
-        // 7. Unfocused pane (pane_2) receiving a highlighted slash menu patch MUST keep fast-path
+        // 7. Unfocused pane (pane_2) receiving a Prompt-Anchored slash menu patch MUST keep fast-path
         //    and MUST NOT hijack Hover Bar!
         let patch_unfocused = crate::protocol::PaneSurfacePatch {
             boot_id: "boot-cn".into(),
             projection_revision: 1,
             base_surface_revision: 4,
             surface_revision: 5,
-            rows: vec![crate::protocol::PaneSurfacePatchRow {
-                x: 45,
-                y: 0,
-                cells: styled_surface_row_cells("❯ /help Show available commands", selected_bg),
-            }],
+            rows: vec![
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 45,
+                    y: 0,
+                    cells: styled_surface_row_cells("  > /                          ", normal),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 45,
+                    y: 1,
+                    cells: styled_surface_row_cells("> /help Show available commands", normal),
+                },
+            ],
             panes: vec![pane2_desc],
             cursor: None,
         };
@@ -1712,5 +1747,61 @@ zh = "查看帮助列表"
             state.apply_pane_surface_patch(patch_unfocused_same_row),
             crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(Some(_))
         ));
+
+        // 10. Closing the slash menu via surface patch on focused pane while mouse stays on "spaces"
+        //     must block fast-path, clear the old underline, and return Hover Bar to idle!
+        let patch_close_menu = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 6,
+            surface_revision: 7,
+            rows: vec![
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 0,
+                    cells: styled_surface_row_cells(
+                        "  >                                       ",
+                        normal,
+                    ),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 1,
+                    cells: styled_surface_row_cells(
+                        "                                          ",
+                        normal,
+                    ),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 2,
+                    cells: styled_surface_row_cells(
+                        "                                          ",
+                        normal,
+                    ),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 3,
+                    cells: styled_surface_row_cells(
+                        "                                          ",
+                        normal,
+                    ),
+                },
+            ],
+            panes: vec![pane1_desc],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_close_menu),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(None)
+        ));
+        let after_close = state.compose(110, 24).expect("after close menu patch");
+        assert!(
+            row_text(&after_close.frame, 23).contains("悬停译文：宿主+代理"),
+            "bar after closing menu: {:?}",
+            row_text(&after_close.frame, 23)
+        );
+        assert!(underlined_cols(&after_close.frame, 0).is_empty());
     }
 }
