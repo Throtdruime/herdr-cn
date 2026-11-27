@@ -1328,9 +1328,9 @@ fn committed_claude_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
         "claude.toml",
         "claude",
         &[
-            (0, "  /add-dir   Add a working directory for file access."),
-            (1, "  /compact   Free up context by summarizing the conversation so far."),
-            (2, "  /effort    Set the effort level: low to xhigh, max, or auto."),
+            (0, "  /add-dir   Add a working directory"),
+            (1, "  /compact   Free up context by summarizing the conversation so far"),
+            (2, "  /effort    Set the model's effort level"),
             (3, "  /quit"),
             // Removed commands and user custom skills must NOT match
             (4, "  /my-custom-skill   Custom user skill description"),

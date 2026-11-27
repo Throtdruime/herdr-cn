@@ -11,7 +11,7 @@ verified_at = "2026-11-27"
 
 [[entries]]
 en = "/clear"
-en_desc_prefix = "Start a new conversation"
+en_desc_prefix = "Start a new session with empty context"
 zh = "清空对话开启新会话"
 detail = "以空上下文开始新对话，保留项目记忆并可为旧会话命名"
 usage = "/clear [会话名]"
@@ -25,28 +25,28 @@ usage = "/compact [保留重点]"
 
 [[entries]]
 en = "/autocompact"
-en_desc_prefix = "Set the auto-compact window"
+en_desc_prefix = "Set how full the context gets"
 zh = "设置自动压缩窗口"
 detail = "配置上下文填充到多少 Token 时触发自动压缩"
 usage = "/autocompact [auto|大小]"
 
 [[entries]]
 en = "/context"
-en_desc_prefix = "Visualize current context usage"
+en_desc_prefix = "Show current context usage"
 zh = "查看上下文占用网格"
 detail = "以彩色网格可视化当前上下文占比并给出空间优化建议"
 usage = "/context [all]"
 
 [[entries]]
 en = "/rewind"
-en_desc_prefix = "Rewind the conversation"
+en_desc_prefix = "Restore earlier code, conversation"
 zh = "回退对话或代码状态"
 detail = "按检查点回滚对话与代码更改，或从指定消息起生成摘要"
 usage = "/rewind（同 /undo）"
 
 [[entries]]
 en = "/resume"
-en_desc_prefix = "Resume a conversation"
+en_desc_prefix = "Resume a previous session"
 zh = "恢复历史或后台会话"
 detail = "按 ID 或名称恢复历史对话，或通过选择器附加到后台会话"
 usage = "/resume [会话]"
@@ -60,21 +60,21 @@ usage = "/branch [名称]"
 
 [[entries]]
 en = "/fork"
-en_desc_prefix = "Copy the current conversation"
+en_desc_prefix = "Copy this conversation into a new"
 zh = "复制到新后台会话"
 detail = "将当前对话复制到独立后台会话继续运行，原会话不受影响"
 usage = "/fork [提示词]"
 
 [[entries]]
 en = "/rename"
-en_desc_prefix = "Rename the current session"
+en_desc_prefix = "Rename the current conversation"
 zh = "重命名当前会话"
 detail = "自定义当前会话名称并显示在提示栏，留空则按历史自动生成"
 usage = "/rename [名称]"
 
 [[entries]]
 en = "/recap"
-en_desc_prefix = "Generate a one-line summary"
+en_desc_prefix = "Generate a one-line session recap"
 zh = "生成会话单行回顾"
 detail = "按需生成当前会话的简短单行摘要，便于快速找回上下文"
 usage = "/recap"
@@ -88,14 +88,14 @@ usage = "/btw [问题]"
 
 [[entries]]
 en = "/copy"
-en_desc_prefix = "Copy the last assistant response"
+en_desc_prefix = "Copy the last response to clipboard"
 zh = "复制助手回复内容"
 detail = "复制最近或倒数第 N 条回复，可交互选单个代码块或写文件"
 usage = "/copy [N]"
 
 [[entries]]
 en = "/export"
-en_desc_prefix = "Export the current conversation"
+en_desc_prefix = "Export this session to a file"
 zh = "导出对话为纯文本"
 detail = "将当前对话导出到指定文件，或打开弹窗复制到剪贴板"
 usage = "/export [文件名]"
@@ -119,14 +119,14 @@ usage = "/restart（同 /update）"
 
 [[entries]]
 en = "/model"
-en_desc_prefix = "Switch the AI model"
+en_desc_prefix = "Set the AI model for Claude Code"
 zh = "切换当前 AI 模型"
 detail = "切换 AI 模型并设为新会话默认，支持按左右键调节推理强度"
 usage = "/model [模型名]"
 
 [[entries]]
 en = "/effort"
-en_desc_prefix = "Set the effort level"
+en_desc_prefix = "Set the model's effort level"
 zh = "调整模型推理强度"
 detail = "设置模型的 Effort 推理级别，或开关会话的 ultracode 模式"
 usage = "/effort [级别|auto]"
@@ -140,14 +140,14 @@ usage = "/fast [on|off]"
 
 [[entries]]
 en = "/plan"
-en_desc_prefix = "Enter plan mode"
+en_desc_prefix = "Turn on plan mode or view the plan"
 zh = "进入任务计划模式"
 detail = "切换至计划模式先分析规划再改代码，可附带任务描述直接开始"
 usage = "/plan [任务描述]"
 
 [[entries]]
 en = "/advisor"
-en_desc_prefix = "Enable or disable the advisor"
+en_desc_prefix = "Let Claude consult a stronger model"
 zh = "开关顾问模型工具"
 detail = "启用或关闭顾问工具，在任务关键节点咨询第二个模型获取指导"
 usage = "/advisor [模型|off]"
@@ -161,7 +161,7 @@ usage = "/output-style [样式]"
 
 [[entries]]
 en = "/voice"
-en_desc_prefix = "Toggle voice dictation"
+en_desc_prefix = "Toggle voice mode"
 zh = "开关语音听写输入"
 detail = "开启或关闭语音听写功能，或指定按住说话与点击切换模式"
 usage = "/voice [hold|tap|off]"
@@ -172,49 +172,49 @@ usage = "/voice [hold|tap|off]"
 
 [[entries]]
 en = "/agents"
-en_desc_prefix = "Print a reminder to ask Claude"
+en_desc_prefix = "(removed) Ask Claude to create/manage"
 zh = "管理自定义子代理"
 detail = "提示通过对话或编辑 .claude/agents/ 目录创建和管理子代理"
 usage = "/agents"
 
 [[entries]]
 en = "/list-agents"
-en_desc_prefix = "List the subagents"
+en_desc_prefix = "List subagents, teammates, and other"
 zh = "列出可通信 Agent"
 detail = "查看当前可跨会话发消息的子代理、团队队友及其他会话名称"
 usage = "/list-agents"
 
 [[entries]]
 en = "/background"
-en_desc_prefix = "Detach the current session"
+en_desc_prefix = "Send this session to the background"
 zh = "转为后台 Agent 运行"
 detail = "分离当前会话到后台继续执行并释放终端，分离前可附带指令"
 usage = "/background [提示词]"
 
 [[entries]]
 en = "/stop"
-en_desc_prefix = "Stop the background session"
+en_desc_prefix = "Stop this background session"
 zh = "停止当前后台会话"
 detail = "终止已附加或指定的后台会话，保留会话记录与 Worktree"
 usage = "/stop"
 
 [[entries]]
 en = "/subtask"
-en_desc_prefix = "Spawn a forked subagent"
+en_desc_prefix = "Send a subagent off with your full"
 zh = "派发分叉后台子任务"
 detail = "启动继承完整对话的后台子代理执行附带任务，完成后回报结果"
 usage = "/subtask <任务>"
 
 [[entries]]
 en = "/tasks"
-en_desc_prefix = "View and manage background work"
+en_desc_prefix = "View and manage this session's"
 zh = "管理会话后台任务"
 detail = "查看并管理当前会话中的后台工作与已完成的子代理状态"
 usage = "/tasks（同 /bashes）"
 
 [[entries]]
 en = "/batch"
-en_desc_prefix = "Orchestrate large-scale changes"
+en_desc_prefix = "Research and plan a large-scale change"
 zh = "并行编排大规模改动"
 detail = "将大型代码改造拆分为独立单元，在各自 Worktree 中并行实施"
 usage = "/batch <指令>"
@@ -235,14 +235,14 @@ usage = "/loop [间隔] [提示词]"
 
 [[entries]]
 en = "/schedule"
-en_desc_prefix = "Create, update, list, or run"
+en_desc_prefix = "Create and manage scheduled tasks"
 zh = "管理云端定时任务"
 detail = "通过对话创建、更新、列出或运行云端定时任务（原 Routine）"
 usage = "/schedule [描述]"
 
 [[entries]]
 en = "/workflows"
-en_desc_prefix = "Open the workflow progress view"
+en_desc_prefix = "Browse running and completed workflows"
 zh = "打开工作流进度视图"
 detail = "查看正在运行与已完成的动态工作流，支持暂停、恢复或保存"
 usage = "/workflows"
@@ -267,7 +267,7 @@ usage = "/deep-research <问题>"
 
 [[entries]]
 en = "/diff"
-en_desc_prefix = "Review the changes"
+en_desc_prefix = "View uncommitted changes"
 zh = "查看工作树代码 Diff"
 detail = "审阅当前工作树中的所有改动，包含 Claude 已完成的编辑"
 usage = "/diff"
@@ -288,7 +288,7 @@ usage = "/review [级别|目标]"
 
 [[entries]]
 en = "/ultrareview"
-en_desc_prefix = "Run a deep, multi-agent"
+en_desc_prefix = "Find and verify bugs in your branch"
 zh = "运行云端深度审查"
 detail = "/code-review ultra 别名，在云端沙箱启动多 Agent 深度审查"
 usage = "/ultrareview [PR|分支]"
@@ -309,7 +309,7 @@ usage = "/simplify [目标]"
 
 [[entries]]
 en = "/run"
-en_desc_prefix = "Launch and drive your project"
+en_desc_prefix = "Launch this project"
 zh = "启动并操作项目应用"
 detail = "实际运行并驱动项目应用以验证改动效果，而不局限于单元测试"
 usage = "/run"
@@ -323,7 +323,7 @@ usage = "/verify"
 
 [[entries]]
 en = "/run-skill-generator"
-en_desc_prefix = "Teach /run and /verify"
+en_desc_prefix = "Create a skill that knows how to run"
 zh = "生成应用运行技能"
 detail = "编写项目专属 Skill，教会 /run 和 /verify 构建并驱动应用"
 usage = "/run-skill-generator"
@@ -344,7 +344,7 @@ usage = "/steward [PR]"
 
 [[entries]]
 en = "/autofix-pr"
-en_desc_prefix = "Spawn a cloud session"
+en_desc_prefix = "Monitor and autofix any issues"
 zh = "云端自动修复 PR"
 detail = "启动云端会话监听当前 PR，遇 CI 失败或评审评论自动推修复"
 usage = "/autofix-pr [提示词]"
@@ -355,7 +355,7 @@ usage = "/autofix-pr [提示词]"
 
 [[entries]]
 en = "/init"
-en_desc_prefix = "Initialize project with"
+en_desc_prefix = "Initialize a new CLAUDE.md file"
 zh = "初始化 CLAUDE.md"
 detail = "分析项目生成 CLAUDE.md 指南，支持交互配置或迁移旧配置"
 usage = "/init"
@@ -383,14 +383,14 @@ usage = "/cd <路径>"
 
 [[entries]]
 en = "/config"
-en_desc_prefix = "Open the Settings interface"
+en_desc_prefix = "Open settings"
 zh = "打开设置或修改配置"
 detail = "打开交互式设置面板调整偏好，或传 key=value 直接改配置"
 usage = "/config [key=value]"
 
 [[entries]]
 en = "/update-config"
-en_desc_prefix = "Describe a settings change"
+en_desc_prefix = "Change settings: hooks, permissions"
 zh = "自然语言更新配置"
 detail = "描述权限、变量或 Hook 需求，由 Claude 改 settings.json"
 usage = "/update-config [需求]"
@@ -410,7 +410,7 @@ usage = "/keybindings"
 
 [[entries]]
 en = "/import"
-en_desc_prefix = "Bring configuration from"
+en_desc_prefix = "Import config from another AI coding"
 zh = "迁移外部代理配置"
 detail = "从 Codex、Gemini CLI 或 Cursor 导入指令、MCP 与 Skill"
 usage = "/import [来源] [--yes]"
@@ -424,14 +424,14 @@ usage = "/skills"
 
 [[entries]]
 en = "/reload-skills"
-en_desc_prefix = "Re-scan skill and command"
+en_desc_prefix = "Pick up skills added or changed"
 zh = "热重载 Skill 目录"
 detail = "重新扫描磁盘 Skill 与命令目录，无需重启即时生效新增改动"
 usage = "/reload-skills"
 
 [[entries]]
 en = "/skill-doctor"
-en_desc_prefix = "Show what each of your skills"
+en_desc_prefix = "Show which loaded skills are unused"
 zh = "诊断 Skill 占用频次"
 detail = "统计各 Skill 的 Token 开销与调用频次，找出可关闭的冗余项"
 usage = "/skill-doctor"
@@ -445,7 +445,7 @@ usage = "/plugin [子命令]"
 
 [[entries]]
 en = "/reload-plugins"
-en_desc_prefix = "Reload all active plugins"
+en_desc_prefix = "Activate pending plugin changes"
 zh = "热重载已启用插件"
 detail = "免重启重载活动插件，涉及 MCP 变更时可加 --force 强制刷新"
 usage = "/reload-plugins [--force]"
@@ -459,7 +459,7 @@ usage = "/plugin-authoring"
 
 [[entries]]
 en = "/claude-api"
-en_desc_prefix = "Load Claude API and Managed"
+en_desc_prefix = "Build and debug apps that use the"
 zh = "加载 Claude API 参考"
 detail = "按项目语言加载 Claude API 与 Managed Agents 文档参考"
 usage = "/claude-api [子命令]"
@@ -470,7 +470,7 @@ usage = "/claude-api [子命令]"
 
 [[entries]]
 en = "/permissions"
-en_desc_prefix = "Manage allow, ask, and deny"
+en_desc_prefix = "Manage allow and deny tool permission"
 zh = "管理工具权限规则"
 detail = "管理各工具的允许、询问与拒绝规则，以及自动模式拒绝记录"
 usage = "/permissions"
@@ -484,7 +484,7 @@ usage = "/fewer-permission-prompts"
 
 [[entries]]
 en = "/auto-mode-setup"
-en_desc_prefix = "Draft autoMode.environment"
+en_desc_prefix = "Teach auto mode about your environment"
 zh = "配置自动模式环境"
 detail = "按项目与近期会话起草 autoMode.environment 规则并保存设置"
 usage = "/auto-mode-setup"
@@ -505,7 +505,7 @@ usage = "/sandbox"
 
 [[entries]]
 en = "/mcp"
-en_desc_prefix = "Manage MCP server connections"
+en_desc_prefix = "Manage MCP servers"
 zh = "管理 MCP 服务连接"
 detail = "打开 MCP 服务列表与 OAuth 鉴权，或直接重连、启停指定服务"
 usage = "/mcp [子命令] [服务]"
@@ -519,20 +519,20 @@ usage = "/ide"
 
 [[entries]]
 en = "/chrome"
-en_desc_prefix = "Configure Claude in Chrome"
+en_desc_prefix = "Open Claude in Chrome settings"
 zh = "配置 Chrome 扩展集成"
 usage = "/chrome"
 
 [[entries]]
 en = "/claude-in-chrome"
-en_desc_prefix = "Have Claude carry out a task"
+en_desc_prefix = "Let Claude browse and interact with"
 zh = "调用 Chrome 执行任务"
 detail = "通过 Claude in Chrome 在浏览器测页面、填表单或读日志"
 usage = "/claude-in-chrome [任务]"
 
 [[entries]]
 en = "/install-github-app"
-en_desc_prefix = "Install the Claude GitHub App"
+en_desc_prefix = "Set up Claude GitHub Actions"
 zh = "安装 GitHub App 集成"
 detail = "为 GitHub 仓库装 Claude App，可配置 Actions 与密钥"
 usage = "/install-github-app"
@@ -546,21 +546,21 @@ usage = "/install-slack-app"
 
 [[entries]]
 en = "/setup-bedrock"
-en_desc_prefix = "Configure Amazon Bedrock"
+en_desc_prefix = "Change Amazon Bedrock authentication"
 zh = "配置 Amazon Bedrock"
 detail = "交互向导配置 Bedrock 鉴权、区域与模型（默认隐藏需全拼）"
 usage = "/setup-bedrock"
 
 [[entries]]
 en = "/setup-vertex"
-en_desc_prefix = "Configure Google Cloud"
+en_desc_prefix = "Change Google Vertex AI authentication"
 zh = "配置 Google Vertex"
 detail = "交互向导配置 Vertex 鉴权、项目与区域（默认隐藏需全拼）"
 usage = "/setup-vertex"
 
 [[entries]]
 en = "/web-setup"
-en_desc_prefix = "Connect your GitHub account"
+en_desc_prefix = "Set up cloud sessions with your GitHub"
 zh = "绑定云端 GitHub 凭据"
 detail = "复用本机 gh CLI 凭据连接 GitHub 账户，用于启动云端会话"
 usage = "/web-setup"
@@ -571,7 +571,7 @@ usage = "/web-setup"
 
 [[entries]]
 en = "/login"
-en_desc_prefix = "Sign in to your Anthropic"
+en_desc_prefix = "Sign in with your Anthropic account"
 zh = "登录 Anthropic 账户"
 usage = "/login"
 
@@ -611,14 +611,14 @@ usage = "/usage-credits"
 
 [[entries]]
 en = "/rate-limit-options"
-en_desc_prefix = "Show ways to keep working"
+en_desc_prefix = "Manage usage limits and upgrade"
 zh = "查看限流后续方案"
 detail = "触发用量限制时选择重置后自动继续、购买使用额度或升级套餐"
 usage = "/rate-limit-options"
 
 [[entries]]
 en = "/upgrade"
-en_desc_prefix = "Open the upgrade page"
+en_desc_prefix = "Upgrade your plan for higher rate"
 zh = "打开套餐升级页面"
 detail = "在浏览器打开订阅升级页切换更高套餐，无浏览器环境输出链接"
 usage = "/upgrade"
@@ -639,21 +639,21 @@ usage = "/privacy-settings"
 
 [[entries]]
 en = "/remote-control"
-en_desc_prefix = "Make this session available"
+en_desc_prefix = "Control this session from your phone"
 zh = "开启远程控制会话"
 detail = "将本地会话接入 claude.ai Remote Control，跨设备继续操作"
 usage = "/remote-control"
 
 [[entries]]
 en = "/remote-env"
-en_desc_prefix = "Choose the default cloud"
+en_desc_prefix = "Choose the default environment for"
 zh = "选择默认云端环境"
 detail = "为从 CLI 启动的云端会话指定默认运行的云端环境配置"
 usage = "/remote-env"
 
 [[entries]]
 en = "/teleport"
-en_desc_prefix = "Pull a cloud session"
+en_desc_prefix = "Resume a cloud session here"
 zh = "拉取云端会话到本地"
 detail = "通过选择器将云端会话拉取到当前终端继续执行（需订阅）"
 usage = "/teleport（同 /tp）"
@@ -678,7 +678,7 @@ usage = "/mobile"
 
 [[entries]]
 en = "/artifacts"
-en_desc_prefix = "List the artifacts you own"
+en_desc_prefix = "Browse your published and shared"
 zh = "管理已有 Artifact"
 detail = "列出自有或共享 Artifact，支持附加会话、打开或复制链接"
 usage = "/artifacts"
@@ -706,7 +706,7 @@ usage = "/dataviz [需求]"
 
 [[entries]]
 en = "/design"
-en_desc_prefix = "Draft UI mockups"
+en_desc_prefix = "Make a new Design artifact from a brief"
 zh = "起草界面设计画布"
 detail = "生成可编辑 UI 画板 Artifact，支持 consent/revoke 授权"
 usage = "/design [简介|consent]"
@@ -727,7 +727,7 @@ usage = "/design-sync [名称]"
 
 [[entries]]
 en = "/slides"
-en_desc_prefix = "Make a new presentation"
+en_desc_prefix = "Make a new Slides deck artifact"
 zh = "生成演示文稿幻灯片"
 detail = "按简介创建 Claude Slides 演示文稿 Artifact（需模板权限）"
 usage = "/slides [简介]"
@@ -741,7 +741,7 @@ usage = "/whiteboard [简介]"
 
 [[entries]]
 en = "/motion"
-en_desc_prefix = "Make a new animation"
+en_desc_prefix = "Make a new Motion artifact from a brief"
 zh = "生成动态演示动画"
 detail = "按简介创建 Claude Motion 动画 Artifact（限桌面/云端）"
 usage = "/motion [简介]"
@@ -758,14 +758,14 @@ usage = "/help"
 
 [[entries]]
 en = "/status"
-en_desc_prefix = "Open the Settings interface"
+en_desc_prefix = "Show version, account, model, MCP"
 zh = "查看版本与连接状态"
 detail = "打开 Status 页查版本、模型、账户及连接状态，回答中途可用"
 usage = "/status"
 
 [[entries]]
 en = "/doctor"
-en_desc_prefix = "Run a setup checkup"
+en_desc_prefix = "Health-check your setup and fix issues"
 zh = "诊断环境与配置问题"
 detail = "检查安装、设置、扩展与 CLAUDE.md 并提议修复或审计"
 usage = "/doctor [prompt-audit]"
@@ -779,42 +779,42 @@ usage = "/debug [问题描述]"
 
 [[entries]]
 en = "/heapdump"
-en_desc_prefix = "Write a JavaScript heap"
+en_desc_prefix = "Dump the JS heap to the Desktop"
 zh = "导出内存堆快照诊断"
 detail = "生成 JS 堆快照与内存明细排查占用（默认隐藏，勿外传）"
 usage = "/heapdump"
 
 [[entries]]
 en = "/insights"
-en_desc_prefix = "Generate an HTML report"
+en_desc_prefix = "Generate a report analyzing your"
 zh = "生成使用洞察报告"
 detail = "分析本机近期会话、项目分布与常见故障，输出本地 HTML 报告"
 usage = "/insights"
 
 [[entries]]
 en = "/team-onboarding"
-en_desc_prefix = "Generate a team onboarding"
+en_desc_prefix = "Help teammates ramp on Claude Code"
 zh = "生成团队入门指南"
 detail = "汇总近 30 天命令与 MCP 习惯，生成供队友快速上手的指南"
 usage = "/team-onboarding"
 
 [[entries]]
 en = "/powerup"
-en_desc_prefix = "Discover Claude Code features"
+en_desc_prefix = "Learn Claude Code features in short"
 zh = "学习交互式入门课"
 detail = "通过带动画演示的互动短课快速上手 Claude Code 核心功能"
 usage = "/powerup"
 
 [[entries]]
 en = "/release-notes"
-en_desc_prefix = "View the changelog"
+en_desc_prefix = "View release notes"
 zh = "查看版本更新日志"
 detail = "在版本选择器中查阅更新说明，输出仅显示在记录不占上下文"
 usage = "/release-notes"
 
 [[entries]]
 en = "/theme"
-en_desc_prefix = "Change the color theme"
+en_desc_prefix = "Change the theme"
 zh = "切换终端配色主题"
 detail = "在自动、浅色、深色、色盲友好、ANSI 及自定义主题间切换"
 usage = "/theme"
@@ -828,14 +828,14 @@ usage = "/color [颜色|default]"
 
 [[entries]]
 en = "/statusline"
-en_desc_prefix = "Configure Claude Code's status"
+en_desc_prefix = "Set up the status line"
 zh = "配置自定义状态栏"
 detail = "描述需求定制状态栏，或不带参数按 Shell 提示符自动配置"
 usage = "/statusline"
 
 [[entries]]
 en = "/focus"
-en_desc_prefix = "Toggle the focus view"
+en_desc_prefix = "Toggle focus view:"
 zh = "切换精简专注视图"
 detail = "全屏下仅显示末条提示、单行工具摘要与最终回复，减少干扰"
 usage = "/focus [on|off]"
@@ -870,14 +870,14 @@ usage = "/bug [说明]"
 
 [[entries]]
 en = "/feedback"
-en_desc_prefix = "Send product feedback"
+en_desc_prefix = "Send feedback to Anthropic"
 zh = "提交产品意见反馈"
 detail = "发送产品反馈或审阅 Claude 起草的反馈草稿，提交前需确认"
 usage = "/feedback [说明]"
 
 [[entries]]
 en = "/radio"
-en_desc_prefix = "Open Claude FM lo-fi"
+en_desc_prefix = "Listen to Claude FM lo-fi radio"
 zh = "打开 Claude FM 电台"
 usage = "/radio"
 
@@ -899,28 +899,28 @@ usage = "/quit（同 /exit）"
 
 [[entries]]
 en = "/reset"
-en_desc_prefix = "Start a new conversation"
+en_desc_prefix = "Start a new session with empty context"
 zh = "清空对话开启新会话"
 detail = "/clear 的官方别名，清空上下文开启新对话并保留项目记忆"
 usage = "/reset（同 /clear）"
 
 [[entries]]
 en = "/new"
-en_desc_prefix = "Start a new conversation"
+en_desc_prefix = "Start a new session with empty context"
 zh = "清空对话开启新会话"
 detail = "/clear 的官方别名，以空上下文开始新任务并支持命名旧会话"
 usage = "/new（同 /clear）"
 
 [[entries]]
 en = "/settings"
-en_desc_prefix = "Open the Settings interface"
+en_desc_prefix = "Open settings"
 zh = "打开设置或修改配置"
 detail = "/config 的官方别名，打开交互式设置面板或直接写入配置键值"
 usage = "/settings（同 /config）"
 
 [[entries]]
 en = "/bg"
-en_desc_prefix = "Detach the current session"
+en_desc_prefix = "Send this session to the background"
 zh = "转为后台 Agent 运行"
 detail = "/background 的简写别名，分离当前会话到后台运行并释放终端"
 usage = "/bg [提示词]"
@@ -941,14 +941,14 @@ usage = "/app（同 /desktop）"
 
 [[entries]]
 en = "/checkup"
-en_desc_prefix = "Run a setup checkup"
+en_desc_prefix = "Health-check your setup and fix issues"
 zh = "诊断环境与配置问题"
 detail = "/doctor 的官方别名，检测安装、配置与 CLAUDE.md 问题"
 usage = "/checkup（同 /doctor）"
 
 [[entries]]
 en = "/peers"
-en_desc_prefix = "List the subagents"
+en_desc_prefix = "List subagents, teammates, and other"
 zh = "列出可通信 Agent"
 detail = "/list-agents 别名，列出可跨会话发消息的子代理与队友"
 usage = "/peers"
@@ -976,14 +976,14 @@ usage = "/android（同 /mobile）"
 
 [[entries]]
 en = "/allowed-tools"
-en_desc_prefix = "Manage allow, ask, and deny"
+en_desc_prefix = "Manage allow and deny tool permission"
 zh = "管理工具权限规则"
 detail = "/permissions 别名，管理各工具的允许、询问与拒绝规则"
 usage = "/allowed-tools"
 
 [[entries]]
 en = "/rc"
-en_desc_prefix = "Make this session available"
+en_desc_prefix = "Control this session from your phone"
 zh = "开启远程控制会话"
 detail = "/remote-control 简写，允许通过 claude.ai 远程接管会话"
 usage = "/rc（同 /remote-control）"
@@ -997,42 +997,42 @@ usage = "/update（同 /restart）"
 
 [[entries]]
 en = "/continue"
-en_desc_prefix = "Resume a conversation"
+en_desc_prefix = "Resume a previous session"
 zh = "恢复历史或后台会话"
 detail = "/resume 的官方别名，按 ID 或名称恢复对话或打开选择器"
 usage = "/continue [会话]"
 
 [[entries]]
 en = "/checkpoint"
-en_desc_prefix = "Rewind the conversation"
+en_desc_prefix = "Restore earlier code, conversation"
 zh = "回退对话或代码状态"
 detail = "/rewind 的官方别名，将对话或代码回滚至历史检查点"
 usage = "/checkpoint"
 
 [[entries]]
 en = "/undo"
-en_desc_prefix = "Rewind the conversation"
+en_desc_prefix = "Restore earlier code, conversation"
 zh = "回退对话或代码状态"
 detail = "/rewind 的官方别名，撤回并回滚对话历史或工作树代码改动"
 usage = "/undo（同 /rewind）"
 
 [[entries]]
 en = "/routines"
-en_desc_prefix = "Create, update, list, or run"
+en_desc_prefix = "Create and manage scheduled tasks"
 zh = "管理云端定时任务"
 detail = "/schedule 的官方别名，创建、更新、列出或运行云端定时任务"
 usage = "/routines [描述]"
 
 [[entries]]
 en = "/bashes"
-en_desc_prefix = "View and manage background work"
+en_desc_prefix = "View and manage this session's"
 zh = "管理会话后台任务"
 detail = "/tasks 的官方别名，查看并管理当前会话的后台工作与子代理"
 usage = "/bashes（同 /tasks）"
 
 [[entries]]
 en = "/tp"
-en_desc_prefix = "Pull a cloud session"
+en_desc_prefix = "Resume a cloud session here"
 zh = "拉取云端会话到本地"
 detail = "/teleport 的简写别名，从云端拉取已有会话到当前终端继续"
 usage = "/tp（同 /teleport）"
