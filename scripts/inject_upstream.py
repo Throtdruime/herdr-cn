@@ -32,7 +32,7 @@ import check_dicts  # noqa: E402
 
 HOVER_CN_SRC_DIR = REPO_ROOT / "crates" / "hover_cn" / "src"
 HOVER_BAR_TEMPLATE = REPO_ROOT / "inject" / "hover_bar.rs"
-HOVER_CN_FILES = ("mod.rs", "config.rs", "dict.rs", "sync.rs", "width.rs")
+HOVER_CN_FILES = ("mod.rs", "config.rs", "dict.rs", "menu.rs", "sync.rs", "width.rs")
 CN_REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 CFG_MOD_RE = re.compile(
     r"#\[cfg\(([^\]]*)\)\]\s*"

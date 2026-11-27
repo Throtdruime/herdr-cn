@@ -1517,3 +1517,432 @@ fn hover_underline_span_covers_only_exact_source_token_for_host_and_slash_menu_r
         None
     );
 }
+
+#[test]
+fn focused_menu_selection_detects_indicator_in_agy_claude_and_codex_layouts() {
+    let temp = TempDir::new("menu_sel_indicators");
+    write_sample_dictionaries(&temp.path);
+    let codex_toml = r#"
+[meta]
+kind = "agent"
+target = "codex"
+en_doc_url = "https://github.com/openai/codex/blob/main/codex-rs/tui/src/slash_command.rs"
+zh_doc_url = "https://learn.chatgpt.com/zh-Hans/docs"
+verified_at = "2026-11-27"
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "choose what model and reasoning effort to use"
+zh = "切换 Codex 模型"
+detail = "选择推理模型与思考强度"
+usage = "/model"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "summarize conversation to prevent"
+zh = "压缩 Codex 上下文"
+"#;
+    fs::write(temp.path.join("codex.toml"), codex_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    // 1. agy bordered popup: default first item selected via `❯`
+    let mut agy_frame = ScreenFrame::new(110, 20);
+    agy_frame.add_focused_zone(Rect::new(20, 0, 90, 19), MatchZone::agent("agy"));
+    agy_frame.put_str(
+        10,
+        24,
+        "│ ❯ /compact        Compact conversation history and free space │",
+    );
+    agy_frame.put_str(
+        11,
+        24,
+        "│   /my-skill       Run custom workspace skill                  │",
+    );
+    match engine.evaluate_focused_menu(&agy_frame, 110) {
+        hover_cn::MenuSelection::Matched {
+            row,
+            command,
+            output,
+        } => {
+            assert_eq!(row, 10);
+            assert_eq!(command, "/compact");
+            assert_eq!(output.bar_height, 1);
+            assert_eq!(output.matched_key.as_deref(), Some("/compact"));
+            assert_eq!(output.hit_span, None);
+            assert_eq!(output.underline_span, None);
+            assert!(output.bar_text.contains("压缩 AGY 上下文"));
+        }
+        other => panic!("expected Matched for agy indicator row, got: {other:?}"),
+    }
+
+    // 2. claude borderless menu: second item selected via `>`
+    let mut claude_frame = ScreenFrame::new(110, 20);
+    claude_frame.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("claude"));
+    claude_frame.put_str(12, 2, "  /my-skill    Custom local skill");
+    claude_frame.put_str(
+        13,
+        2,
+        "> /compact     Clear conversation history but keep a summary",
+    );
+    match engine.evaluate_focused_menu(&claude_frame, 110) {
+        hover_cn::MenuSelection::Matched {
+            row,
+            command,
+            output,
+        } => {
+            assert_eq!(row, 13);
+            assert_eq!(command, "/compact");
+            assert_eq!(output.underline_span, None);
+            assert!(output.bar_text.contains("压缩 Claude 上下文"));
+        }
+        other => panic!("expected Matched for claude indicator row, got: {other:?}"),
+    }
+
+    // 3. codex menu: `›`, `▸`, and `▶` indicators
+    for indicator in ['›', '▸', '▶'] {
+        let mut codex_frame = ScreenFrame::new(110, 20);
+        codex_frame.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("codex"));
+        codex_frame.put_str(
+            14,
+            2,
+            &format!("{indicator} /model       choose what model and reasoning effort to use"),
+        );
+        codex_frame.put_str(
+            15,
+            2,
+            "  /compact     summarize conversation to prevent hitting limit",
+        );
+        match engine.evaluate_focused_menu(&codex_frame, 110) {
+            hover_cn::MenuSelection::Matched {
+                row,
+                command,
+                output,
+            } => {
+                assert_eq!(row, 14, "indicator {indicator:?}");
+                assert_eq!(command, "/model", "indicator {indicator:?}");
+                assert_eq!(output.underline_span, None);
+                assert!(output.bar_text.contains("切换 Codex 模型"));
+            }
+            other => panic!("expected Matched for codex indicator {indicator:?}, got: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn focused_menu_selection_detects_bg_reversed_fg_and_single_row_highlights() {
+    let temp = TempDir::new("menu_sel_styles");
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "none"
+verified_at = "2026-11-27"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Compact conversation history"
+zh = "压缩 AGY 上下文"
+
+[[entries]]
+en = "/clear"
+en_desc_prefix = "Clear the terminal"
+zh = "清空终端画面"
+
+[[entries]]
+en = "/help"
+en_desc_prefix = "Open the help panel"
+zh = "打开帮助面板"
+"#;
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+    let engine = HoverEngine::load_from_dir(&temp.path);
+
+    let bg_hi = hover_cn::CellStyle::default().with_bg(hover_cn::CellColor::Indexed(238));
+    let rev_hi = hover_cn::CellStyle::default().with_modifiers(hover_cn::CellStyle::REVERSED);
+    let fg_dim = hover_cn::CellStyle::default().with_fg(hover_cn::CellColor::Indexed(8));
+    let fg_cyan = hover_cn::CellStyle::default().with_fg(hover_cn::CellColor::Indexed(6));
+
+    // 1. Background color highlight (no indicator)
+    let mut bg_frame = ScreenFrame::new(100, 16);
+    bg_frame.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    bg_frame.put_str(5, 2, "  /compact   Compact conversation history");
+    bg_frame.put_str_styled(6, 2, "  /clear     Clear the terminal          ", bg_hi);
+    bg_frame.put_str(7, 2, "  /help      Open the help panel");
+    match engine.evaluate_focused_menu(&bg_frame, 100) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 6);
+            assert_eq!(command, "/clear");
+        }
+        other => panic!("expected bg-highlighted /clear, got: {other:?}"),
+    }
+
+    // 2. Themed pane (2 rows) where every cell has base bg Rgb(30,30,46) and selected row has Rgb(69,71,90)
+    let theme_base = hover_cn::CellStyle::default().with_bg(hover_cn::CellColor::Rgb(30, 30, 46));
+    let theme_sel = hover_cn::CellStyle::default().with_bg(hover_cn::CellColor::Rgb(69, 71, 90));
+    let mut themed_frame = ScreenFrame::new(100, 16);
+    themed_frame.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    for r in 0..15 {
+        for c in 0..100 {
+            themed_frame.set_cell_styled(r, c, ' ', false, theme_base);
+        }
+    }
+    themed_frame.put_str_styled(5, 2, "  /compact   Compact conversation history", theme_sel);
+    themed_frame.put_str_styled(6, 2, "  /clear     Clear the terminal          ", theme_base);
+    match engine.evaluate_focused_menu(&themed_frame, 100) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 5);
+            assert_eq!(command, "/compact");
+        }
+        other => panic!("expected themed bg-highlighted /compact, got: {other:?}"),
+    }
+
+    // 3. Reversed video highlight (no indicator)
+    let mut rev_frame = ScreenFrame::new(100, 16);
+    rev_frame.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    rev_frame.put_str(5, 2, "  /compact   Compact conversation history");
+    rev_frame.put_str(6, 2, "  /clear     Clear the terminal");
+    rev_frame.put_str_styled(7, 2, "  /help      Open the help panel", rev_hi);
+    match engine.evaluate_focused_menu(&rev_frame, 100) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 7);
+            assert_eq!(command, "/help");
+        }
+        other => panic!("expected reversed /help, got: {other:?}"),
+    }
+
+    // 4. Distinct foreground color highlight (selected cyan vs dim gray on majority)
+    let mut fg_frame = ScreenFrame::new(100, 16);
+    fg_frame.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    fg_frame.put_str_styled(5, 2, "  /compact   Compact conversation history", fg_dim);
+    fg_frame.put_str_styled(6, 2, "  /clear     Clear the terminal", fg_cyan);
+    fg_frame.put_str_styled(7, 2, "  /help      Open the help panel", fg_dim);
+    match engine.evaluate_focused_menu(&fg_frame, 100) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 6);
+            assert_eq!(command, "/clear");
+        }
+        other => panic!("expected fg-highlighted /clear, got: {other:?}"),
+    }
+
+    // 5. Filtered single-row menu highlight (bg, reversed, accent fg) vs plain unstyled single row
+    for (label, style) in [("bg", bg_hi), ("reversed", rev_hi), ("fg", fg_cyan)] {
+        let mut single = ScreenFrame::new(100, 16);
+        single.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+        single.put_str_styled(8, 2, "  /compact   Compact conversation history", style);
+        match engine.evaluate_focused_menu(&single, 100) {
+            hover_cn::MenuSelection::Matched { row, command, .. } => {
+                assert_eq!(row, 8, "single row ({label})");
+                assert_eq!(command, "/compact", "single row ({label})");
+            }
+            other => panic!("expected single-row {label} highlight, got: {other:?}"),
+        }
+    }
+
+    // Plain unstyled single row (no indicator, default style) must NOT falsely trigger
+    let mut plain_single = ScreenFrame::new(100, 16);
+    plain_single.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    plain_single.put_str(8, 2, "  /compact   Compact conversation history");
+    assert_eq!(
+        engine.evaluate_focused_menu(&plain_single, 100),
+        hover_cn::MenuSelection::None
+    );
+
+    // Uniformly styled multi-row block (no indicator, no style difference) must NOT trigger
+    let mut uniform = ScreenFrame::new(100, 16);
+    uniform.add_focused_zone(Rect::new(0, 0, 100, 15), MatchZone::agent("agy"));
+    uniform.put_str_styled(5, 2, "  /compact   Compact conversation history", fg_dim);
+    uniform.put_str_styled(6, 2, "  /clear     Clear the terminal", fg_dim);
+    assert_eq!(
+        engine.evaluate_focused_menu(&uniform, 100),
+        hover_cn::MenuSelection::None
+    );
+}
+
+#[test]
+fn focused_menu_selection_handles_skills_prose_unfocused_panes_and_agent_mode() {
+    let temp = TempDir::new("menu_sel_boundaries");
+    write_sample_dictionaries(&temp.path);
+    let codex_toml = r#"
+[meta]
+kind = "agent"
+target = "codex"
+en_doc_url = "https://github.com/openai/codex/blob/main/codex-rs/tui/src/slash_command.rs"
+zh_doc_url = "none"
+verified_at = "2026-11-27"
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "choose what model and reasoning effort to use"
+zh = "切换 Codex 模型"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "summarize conversation to prevent"
+zh = "压缩 Codex 上下文"
+"#;
+    fs::write(temp.path.join("codex.toml"), codex_toml).unwrap();
+    let mut engine = HoverEngine::load_from_dir(&temp.path);
+
+    let bg_hi = hover_cn::CellStyle::default().with_bg(hover_cn::CellColor::Indexed(238));
+    let fg_cyan = hover_cn::CellStyle::default().with_fg(hover_cn::CellColor::Indexed(6));
+
+    // 1. Selected Skill via indicator returns Unmapped and NEVER falls back to adjacent built-in
+    let mut skill_indicator = ScreenFrame::new(110, 20);
+    skill_indicator.add_focused_zone(Rect::new(20, 0, 90, 19), MatchZone::agent("agy"));
+    skill_indicator.put_str(
+        10,
+        24,
+        "│   /compact        Compact conversation history and free space │",
+    );
+    skill_indicator.put_str(
+        11,
+        24,
+        "│ ❯ /my-custom-skill Run local project workflow                 │",
+    );
+    assert_eq!(
+        engine.evaluate_focused_menu(&skill_indicator, 110),
+        hover_cn::MenuSelection::Unmapped {
+            row: 11,
+            command: "/my-custom-skill".to_string(),
+        }
+    );
+
+    // 2. Selected custom prompt with colon (`/prompts:deploy`) via style highlight returns Unmapped
+    let mut skill_styled = ScreenFrame::new(110, 20);
+    skill_styled.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("codex"));
+    skill_styled.put_str(
+        10,
+        2,
+        "  /model             choose what model and reasoning effort to use",
+    );
+    skill_styled.put_str_styled(
+        11,
+        2,
+        "  /prompts:deploy    Custom user deployment prompt",
+        fg_cyan,
+    );
+    skill_styled.put_str(
+        12,
+        2,
+        "  /compact           summarize conversation to prevent hitting limit",
+    );
+    assert_eq!(
+        engine.evaluate_focused_menu(&skill_styled, 110),
+        hover_cn::MenuSelection::Unmapped {
+            row: 11,
+            command: "/prompts:deploy".to_string(),
+        }
+    );
+
+    // 3. Input prompt `> /com` (even with shaded bg matching highlight) directly above the menu
+    //    must neither be misread as an Unmapped selection nor invert 2-row bg selection
+    let mut with_prompt = ScreenFrame::new(110, 20);
+    with_prompt.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("agy"));
+    with_prompt.put_str_styled(9, 2, "> /com                                    ", bg_hi);
+    with_prompt.put_str_styled(10, 2, "  /compact   Compact conversation history", bg_hi);
+    with_prompt.put_str(11, 2, "  /my-skill  Custom local skill");
+    match engine.evaluate_focused_menu(&with_prompt, 110) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 10);
+            assert_eq!(command, "/compact");
+        }
+        other => panic!("expected Matched(/compact) ignoring shaded input prompt, got: {other:?}"),
+    }
+
+    // 3b. Floating bordered popup over background text containing `/` still detects selected Skill
+    let mut floating_skill = ScreenFrame::new(110, 20);
+    floating_skill.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("agy"));
+    floating_skill.put_str(
+        10,
+        2,
+        "src/main.rs  │   /compact        Compact conversation history │",
+    );
+    floating_skill.put_str(
+        11,
+        2,
+        "src/lib.rs   │ ❯ /my-skill       Custom local workflow        │",
+    );
+    assert_eq!(
+        engine.evaluate_focused_menu(&floating_skill, 110),
+        hover_cn::MenuSelection::Unmapped {
+            row: 11,
+            command: "/my-skill".to_string(),
+        }
+    );
+
+    // 4. Ordinary chat prose, markdown quotes, code output, and bare command echoes must NOT trigger
+    let mut prose = ScreenFrame::new(110, 20);
+    prose.add_focused_zone(Rect::new(0, 0, 110, 19), MatchZone::agent("agy"));
+    prose.put_str_styled(2, 2, "Try /compact to save context space", bg_hi);
+    prose.put_str_styled(3, 2, "const p = \"/compact/sub\"; // /compact.rs", fg_cyan);
+    prose.put_str_styled(4, 2, "> Run /compact when conversation gets long", bg_hi);
+    prose.put_str_styled(5, 2, "❯ /compact", bg_hi);
+    assert_eq!(
+        engine.evaluate_focused_menu(&prose, 110),
+        hover_cn::MenuSelection::None
+    );
+
+    // 5. Unfocused agent pane with open menu must NOT trigger when another pane (or none) is focused
+    let mut multi_pane = ScreenFrame::new(120, 20);
+    multi_pane.add_zone(Rect::new(0, 0, 60, 19), MatchZone::agent("agy"));
+    multi_pane.add_focused_zone(Rect::new(60, 0, 60, 19), MatchZone::agent("claude"));
+    multi_pane.put_str(
+        8,
+        2,
+        "❯ /compact   Compact conversation history",
+    );
+    assert_eq!(
+        engine.evaluate_focused_menu(&multi_pane, 120),
+        hover_cn::MenuSelection::None
+    );
+
+    let mut no_focus = ScreenFrame::new(100, 20);
+    no_focus.add_zone(Rect::new(0, 0, 100, 19), MatchZone::agent("agy"));
+    no_focus.put_str(8, 2, "❯ /compact   Compact conversation history");
+    assert_eq!(
+        engine.evaluate_focused_menu(&no_focus, 100),
+        hover_cn::MenuSelection::None
+    );
+
+    // 6. Host modal overlay covering menu rows prevents stale trigger
+    let mut occluded = ScreenFrame::new(100, 20);
+    occluded.add_focused_zone(Rect::new(0, 0, 100, 19), MatchZone::agent("agy"));
+    occluded.add_zone(Rect::new(0, 6, 100, 6), MatchZone::host());
+    occluded.put_str(8, 2, "❯ /compact   Compact conversation history");
+    assert_eq!(
+        engine.evaluate_focused_menu(&occluded, 100),
+        hover_cn::MenuSelection::None
+    );
+
+    // 7. HoverMode with agent_enabled = false completely disables Menu Selection Fallback
+    let mut active_menu = ScreenFrame::new(100, 20);
+    active_menu.add_focused_zone(Rect::new(0, 0, 100, 19), MatchZone::agent("agy"));
+    active_menu.put_str(8, 2, "❯ /compact   Compact conversation history");
+
+    engine.set_mode(hover_cn::HoverMode::host_only()).unwrap();
+    assert_eq!(
+        engine.evaluate_focused_menu(&active_menu, 100),
+        hover_cn::MenuSelection::None
+    );
+
+    engine
+        .set_mode(hover_cn::HoverMode::all_disabled())
+        .unwrap();
+    assert_eq!(
+        engine.evaluate_focused_menu(&active_menu, 100),
+        hover_cn::MenuSelection::None
+    );
+
+    engine.set_mode(hover_cn::HoverMode::agent_only()).unwrap();
+    assert!(matches!(
+        engine.evaluate_focused_menu(&active_menu, 100),
+        hover_cn::MenuSelection::Matched { ref command, .. } if command == "/compact"
+    ));
+
+    // Empty dictionary dir returns None
+    let empty_engine = HoverEngine::load_from_dir(&temp.path.join("missing"));
+    assert_eq!(
+        empty_engine.evaluate_focused_menu(&active_menu, 100),
+        hover_cn::MenuSelection::None
+    );
+}

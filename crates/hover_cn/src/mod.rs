@@ -1,5 +1,6 @@
 mod config;
 mod dict;
+mod menu;
 mod sync;
 mod width;
 
@@ -11,6 +12,7 @@ pub use config::{
     default_dict_dir,
 };
 use dict::{AgentTarget, HoverEntry, LoadedDictionaries, load_dictionaries_from_dir};
+pub use menu::MenuSelection;
 pub use sync::{
     MANIFEST_FILENAME, RemoteFetcher, SyncCliOutput, SyncReport, SystemHttpFetcher,
     execute_sync_dicts_args, execute_sync_dicts_args_with, run_sync_cli, run_sync_cli_with,
@@ -82,16 +84,76 @@ impl MatchZone {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CellColor {
+    #[default]
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CellStyle {
+    pub fg: CellColor,
+    pub bg: CellColor,
+    pub modifiers: u16,
+}
+
+impl CellStyle {
+    pub const BOLD: u16 = 1 << 0;
+    pub const DIM: u16 = 1 << 1;
+    pub const ITALIC: u16 = 1 << 2;
+    pub const UNDERLINED: u16 = 1 << 3;
+    pub const REVERSED: u16 = 1 << 4;
+
+    pub const fn new(fg: CellColor, bg: CellColor, modifiers: u16) -> Self {
+        Self { fg, bg, modifiers }
+    }
+
+    pub const fn with_fg(mut self, fg: CellColor) -> Self {
+        self.fg = fg;
+        self
+    }
+
+    pub const fn with_bg(mut self, bg: CellColor) -> Self {
+        self.bg = bg;
+        self
+    }
+
+    pub const fn with_modifiers(mut self, modifiers: u16) -> Self {
+        self.modifiers = modifiers;
+        self
+    }
+
+    pub const fn has_modifier(self, flag: u16) -> bool {
+        (self.modifiers & flag) != 0
+    }
+
+    pub const fn is_bold(self) -> bool {
+        self.has_modifier(Self::BOLD)
+    }
+
+    pub const fn is_dim(self) -> bool {
+        self.has_modifier(Self::DIM)
+    }
+
+    pub const fn is_reversed(self) -> bool {
+        self.has_modifier(Self::REVERSED)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ZoneRegion {
     rect: Rect,
     zone: MatchZone,
+    focused: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Cell {
-    ch: char,
-    is_continuation: bool,
+pub(crate) struct Cell {
+    pub(crate) ch: char,
+    pub(crate) is_continuation: bool,
+    pub(crate) style: CellStyle,
 }
 
 impl Default for Cell {
@@ -99,6 +161,7 @@ impl Default for Cell {
         Self {
             ch: ' ',
             is_continuation: false,
+            style: CellStyle::default(),
         }
     }
 }
@@ -115,6 +178,12 @@ struct RowSlice {
     chars: Vec<char>,
     char_start_col: Vec<u16>,
     char_end_col: Vec<u16>,
+}
+
+pub(crate) struct StyledRowSlice {
+    pub(crate) chars: Vec<char>,
+    pub(crate) char_start_col: Vec<u16>,
+    pub(crate) styles: Vec<CellStyle>,
 }
 
 impl ScreenFrame {
@@ -137,19 +206,47 @@ impl ScreenFrame {
     }
 
     pub fn add_zone(&mut self, rect: Rect, zone: MatchZone) {
-        self.zones.push(ZoneRegion { rect, zone });
+        self.zones.push(ZoneRegion {
+            rect,
+            zone,
+            focused: false,
+        });
+    }
+
+    pub fn add_focused_zone(&mut self, rect: Rect, zone: MatchZone) {
+        self.zones.push(ZoneRegion {
+            rect,
+            zone,
+            focused: true,
+        });
     }
 
     pub fn set_cell(&mut self, row: u16, col: u16, ch: char, is_continuation: bool) {
+        self.set_cell_styled(row, col, ch, is_continuation, CellStyle::default());
+    }
+
+    pub fn set_cell_styled(
+        &mut self,
+        row: u16,
+        col: u16,
+        ch: char,
+        is_continuation: bool,
+        style: CellStyle,
+    ) {
         if row < self.rows && col < self.cols {
             self.grid[row as usize][col as usize] = Cell {
                 ch,
                 is_continuation,
+                style,
             };
         }
     }
 
     pub fn put_str(&mut self, row: u16, col: u16, text: &str) -> u16 {
+        self.put_str_styled(row, col, text, CellStyle::default())
+    }
+
+    pub fn put_str_styled(&mut self, row: u16, col: u16, text: &str, style: CellStyle) -> u16 {
         if row >= self.rows || col >= self.cols {
             return col;
         }
@@ -172,6 +269,7 @@ impl ScreenFrame {
             self.grid[r][c] = Cell {
                 ch,
                 is_continuation: false,
+                style,
             };
             if w == 2 {
                 if c + 2 < limit && self.grid[r][c + 2].is_continuation {
@@ -180,6 +278,7 @@ impl ScreenFrame {
                 self.grid[r][c + 1] = Cell {
                     ch: ' ',
                     is_continuation: true,
+                    style,
                 };
             }
             c += w;
@@ -188,7 +287,20 @@ impl ScreenFrame {
         c as u16
     }
 
-    fn topmost_zone_idx(&self, col: u16, row: u16) -> Option<usize> {
+    pub(crate) fn cell_at(&self, row: u16, col: u16) -> Cell {
+        self.grid[row as usize][col as usize]
+    }
+
+    pub(crate) fn focused_zone(&self) -> Option<(usize, Rect, &MatchZone)> {
+        self.zones
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, region)| region.focused)
+            .map(|(idx, region)| (idx, region.rect, &region.zone))
+    }
+
+    pub(crate) fn topmost_zone_idx(&self, col: u16, row: u16) -> Option<usize> {
         self.zones
             .iter()
             .enumerate()
@@ -244,6 +356,47 @@ impl ScreenFrame {
             chars,
             char_start_col,
             char_end_col,
+        }
+    }
+
+    pub(crate) fn extract_zone_row_slice(
+        &self,
+        row: u16,
+        zone_idx: usize,
+        start_col: u16,
+        end_col: u16,
+    ) -> StyledRowSlice {
+        let mut chars = Vec::new();
+        let mut char_start_col = Vec::new();
+        let mut styles = Vec::new();
+
+        let mut c = start_col;
+        while c < end_col {
+            if self.topmost_zone_idx(c, row) != Some(zone_idx) {
+                c += 1;
+                continue;
+            }
+            let cell = self.cell_at(row, c);
+            if cell.is_continuation {
+                c += 1;
+                continue;
+            }
+            chars.push(cell.ch);
+            char_start_col.push(c);
+            styles.push(cell.style);
+            c += 1;
+            while c < end_col
+                && self.topmost_zone_idx(c, row) == Some(zone_idx)
+                && self.cell_at(row, c).is_continuation
+            {
+                c += 1;
+            }
+        }
+
+        StyledRowSlice {
+            chars,
+            char_start_col,
+            styles,
         }
     }
 }
@@ -442,13 +595,21 @@ impl HoverEngine {
 
         idle_output()
     }
+
+    pub fn evaluate_focused_menu(&self, frame: &ScreenFrame, bar_cols: u16) -> MenuSelection {
+        let mode = self.mode();
+        if !mode.agent_enabled || bar_cols == 0 || !self.has_dictionaries() {
+            return MenuSelection::None;
+        }
+        menu::detect_focused_menu_selection(frame, &self.dicts, mode.bar_height(), bar_cols)
+    }
 }
 
 fn is_box_char(ch: char) -> bool {
     matches!(ch, '\u{2500}'..='\u{259F}')
 }
 
-fn is_vertical_border_char(ch: char) -> bool {
+pub(crate) fn is_vertical_border_char(ch: char) -> bool {
     matches!(
         ch,
         '│' | '┃' | '║' | '╎' | '╏' | '┆' | '┇' | '┊' | '┋'
@@ -461,7 +622,7 @@ fn is_ascii_word_neighbor(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '/')
 }
 
-fn has_valid_boundaries(chars: &[char], pos: usize, end: usize, needle: &[char]) -> bool {
+pub(crate) fn has_valid_boundaries(chars: &[char], pos: usize, end: usize, needle: &[char]) -> bool {
     let first = needle[0];
     if first == '/' {
         let left_ok = pos == 0 || chars[pos - 1].is_whitespace() || is_box_char(chars[pos - 1]);
@@ -484,7 +645,7 @@ fn has_valid_boundaries(chars: &[char], pos: usize, end: usize, needle: &[char])
     left_ok && right_ok
 }
 
-fn is_valid_menu_prefix(prefix: &[char]) -> bool {
+pub(crate) fn is_valid_menu_prefix(prefix: &[char]) -> bool {
     let mut glyph_count = 0usize;
     for &ch in prefix {
         if ch.is_whitespace() {
@@ -505,7 +666,7 @@ fn is_menu_gap_char(ch: char) -> bool {
     ch.is_whitespace() || matches!(ch, '-' | '─' | '—' | ':' | '·')
 }
 
-fn find_menu_description_end(after_cmd: &[char], desc_prefix: &[char]) -> Option<usize> {
+pub(crate) fn find_menu_description_end(after_cmd: &[char], desc_prefix: &[char]) -> Option<usize> {
     if desc_prefix.is_empty() || after_cmd.len() <= desc_prefix.len() {
         return None;
     }
@@ -660,7 +821,7 @@ fn matches_configured_key(configured: &str, token: &str) -> bool {
     false
 }
 
-fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
+pub(crate) fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
     let max_cols = bar_cols as usize;
     let head = format!("[{}]{}{}", entry.en, HOVER_BAR_SEPARATOR, entry.zh);
 
