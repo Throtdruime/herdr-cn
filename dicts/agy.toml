@@ -1,0 +1,441 @@
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "https://antigravity.google/docs/cli/reference"
+verified_at = "2026-11-27"
+
+# ==============================================================================
+# 1. 核心会话与基础控制（Core & Utilities）
+# ==============================================================================
+
+[[entries]]
+en = "/exit"
+en_desc_prefix = "Close the TUI session"
+zh = "退出当前 TUI 会话"
+usage = "/exit（同 /quit）"
+
+[[entries]]
+en = "/clear"
+en_desc_prefix = "Clear the terminal"
+zh = "清屏并重置对话"
+detail = "清空当前终端画面并重置对话上下文，开启全新会话"
+usage = "/clear（同 /new）"
+
+[[entries]]
+en = "/help"
+en_desc_prefix = "Open the help panel"
+zh = "打开帮助面板"
+detail = "查看内置斜杠命令列表与常用键盘快捷键说明"
+usage = "/help"
+
+[[entries]]
+en = "/add-dir"
+en_desc_prefix = "Add a directory"
+zh = "向工作区添加目录"
+detail = "将指定路径加入当前会话工作区，允许 Agent 读写访问"
+usage = "/add-dir <路径>"
+
+[[entries]]
+en = "/open"
+en_desc_prefix = "Force the path to open"
+zh = "用系统编辑器打开"
+detail = "强制使用系统默认编辑器打开指定文件或目录路径"
+usage = "/open <路径>"
+
+[[entries]]
+en = "/copy"
+en_desc_prefix = "Copy the last agent response"
+zh = "复制 Agent 回复"
+detail = "复制最近一条、倒数第 n 条回复或最新的 /btw 回答"
+usage = "/copy [n|btw]"
+
+[[entries]]
+en = "/btw"
+en_desc_prefix = "Ask a side question"
+zh = "后台提出旁路问题"
+detail = "在不打断主对话流程的前提下，在后台快速询问附带问题"
+usage = "/btw <问题>"
+
+[[entries]]
+en = "/codesearch"
+en_desc_prefix = "Open the interactive Code Search"
+zh = "打开代码搜索面板"
+detail = "启动交互式代码搜索面板，在整个工作区内快速检索代码"
+usage = "/codesearch <关键词>"
+
+[[entries]]
+en = "/context"
+en_desc_prefix = "Open the context usage"
+zh = "查看上下文占用"
+detail = "打开上下文用量可视化面板，查看各部分 Token 占比"
+usage = "/context"
+
+[[entries]]
+en = "/diff"
+en_desc_prefix = "Open the interactive diff viewer"
+zh = "查看代码变更 Diff"
+detail = "打开交互式 Diff 查看器，按轮次或提交审阅代码改动"
+usage = "/diff"
+
+[[entries]]
+en = "/changelog"
+en_desc_prefix = "Open the interactive release notes"
+zh = "查看版本更新日志"
+detail = "打开交互式发布说明面板，或在无头模式下输出 CLI 变更"
+usage = "/changelog"
+
+[[entries]]
+en = "/antigravity-guide"
+en_desc_prefix = "Ask how to use or configure"
+zh = "查询官方文档指南"
+detail = "就 Antigravity 的使用或配置提问，从官方文档获取解答"
+usage = "/antigravity-guide [问题]"
+
+[[entries]]
+en = "/feedback"
+en_desc_prefix = "Open the feedback submission"
+zh = "打开反馈提交面板"
+detail = "打开意见反馈界面，向官方提交问题报告或使用建议"
+usage = "/feedback"
+
+[[entries]]
+en = "/remote-control"
+en_desc_prefix = "Toggle Remote Control"
+zh = "开关会话远程控制"
+detail = "开启或关闭当前终端会话的 Remote Control 远程控制"
+usage = "/remote-control [on|off]"
+
+[[entries]]
+en = "/usage"
+en_desc_prefix = "Display model quota usage"
+zh = "查看模型配额用量"
+detail = "展示当前账号各模型的配额剩余与消耗情况"
+usage = "/usage（同 /quota）"
+
+[[entries]]
+en = "/voice"
+en_desc_prefix = "Talk with the agent by voice"
+zh = "语音对话与听写"
+detail = "通过实时语音与 Agent 交流，或将语音听写转为提示词"
+usage = "/voice [live|dictate]"
+
+[[entries]]
+en = "/record"
+en_desc_prefix = "Dictate a prompt"
+zh = "开始语音听写输入"
+detail = "直接启动语音听写模式，将口述内容转写为提示词输入"
+usage = "/record"
+
+# ==============================================================================
+# 2. 对话上下文管理（Conversations）
+# ==============================================================================
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Summarize the conversation"
+zh = "压缩对话上下文"
+detail = "将已有对话汇总为压缩检查点以释放空间，可附带后续指令"
+usage = "/compact [后续指令]"
+
+[[entries]]
+en = "/fork"
+en_desc_prefix = "Clone the current conversation"
+zh = "分叉当前对话会话"
+detail = "将当前对话完整克隆为一个新的并行会话，互不干扰"
+usage = "/fork（同 /branch）"
+
+[[entries]]
+en = "/rename"
+en_desc_prefix = "Rename the current session"
+zh = "重命名当前会话"
+detail = "为当前对话会话设置自定义标题，方便后续检索与恢复"
+usage = "/rename <名称>"
+
+[[entries]]
+en = "/resume"
+en_desc_prefix = "Open the conversation picker"
+zh = "恢复历史对话会话"
+detail = "打开历史会话选择面板，按列表切换并继续之前的对话"
+usage = "/resume（同 /switch）"
+
+[[entries]]
+en = "/rewind"
+en_desc_prefix = "Roll back your conversation"
+zh = "回滚历史对话节点"
+detail = "将当前对话历史回退到早前的某一条消息重新继续"
+usage = "/rewind（同 /undo）"
+
+# ==============================================================================
+# 3. 规划、深度推理与多代理协作（Planning & Reasoning）
+# ==============================================================================
+
+[[entries]]
+en = "/plan"
+en_desc_prefix = "Explore the codebase"
+zh = "起草实施方案计划"
+detail = "先探索代码库并明确需求，输出可审阅的实施计划再动手"
+usage = "/plan [任务描述]"
+
+[[entries]]
+en = "/grill-me"
+en_desc_prefix = "Have the agent interview you"
+zh = "交互式追问澄清需求"
+detail = "开工前由 Agent 逐题访谈并附推荐选项，帮你理清方案"
+usage = "/grill-me [任务]"
+
+[[entries]]
+en = "/goal"
+en_desc_prefix = "Run autonomously until"
+zh = "自主推进直至达标"
+detail = "设定终局目标后由 Agent 持续自主执行并验证，减少中断"
+usage = "/goal <目标>"
+
+[[entries]]
+en = "/boost"
+en_desc_prefix = "Run on-demand multi-agent"
+zh = "多 Agent 深度推理"
+detail = "按需触发多 Agent 深度推理循环，攻克高复杂度难题"
+usage = "/boost <任务>"
+
+[[entries]]
+en = "/swarm"
+en_desc_prefix = "Run a swarm of named workers"
+zh = "启动 Swarm 协作集群"
+detail = "调度多名具名 Agent 与验证器共享看板协作，支持 board"
+usage = "/swarm <任务|board>"
+
+[[entries]]
+en = "/teamwork"
+en_desc_prefix = "Launch collaborative multi-agent"
+zh = "多 Agent 团队协作"
+detail = "面向长周期复杂项目启动协作式多 Agent 团队（付费计划）"
+usage = "/teamwork <任务>"
+
+# ==============================================================================
+# 4. 工具、扩展与后台任务（Tools & Tasks）
+# ==============================================================================
+
+[[entries]]
+en = "/agents"
+en_desc_prefix = "Open the Agent Manager"
+zh = "打开 Agent 管理器"
+detail = "切换自定义 Agent 配置，并查看和监控运行中的后台子 Agent"
+usage = "/agents"
+
+[[entries]]
+en = "/agy-customizations"
+en_desc_prefix = "Load the customization reference"
+zh = "加载自定义扩展参考"
+detail = "载入官方文档让 Agent 帮你创建或排查规则、Skill 与 MCP"
+usage = "/agy-customizations"
+
+[[entries]]
+en = "/artifact"
+en_desc_prefix = "Open the Artifact Review"
+zh = "打开产物审阅面板"
+detail = "集中查看并审阅 Agent 生成的计划、报告等 Artifact 产物"
+usage = "/artifact（Ctrl+R）"
+
+[[entries]]
+en = "/browser"
+en_desc_prefix = "Delegate web browsing"
+zh = "委派浏览器子 Agent"
+detail = "将网页浏览、界面验证与浏览器内调试交由浏览器子 Agent"
+usage = "/browser <任务>"
+
+[[entries]]
+en = "/hooks"
+en_desc_prefix = "Browse active pre-flight"
+zh = "查看已启用的 Hook"
+detail = "浏览当前生效的前置检查与后置格式化等脚本 Hook 列表"
+usage = "/hooks"
+
+[[entries]]
+en = "/learn"
+en_desc_prefix = "Capture session corrections"
+zh = "沉淀会话经验为规则"
+detail = "将会话中的纠偏与习惯整理为可审阅的持久化规则或 Skill"
+usage = "/learn [说明]"
+
+[[entries]]
+en = "/mcp"
+en_desc_prefix = "Open the Model Context Protocol"
+zh = "管理 MCP 服务器"
+detail = "打开 MCP 服务器管理面板，查看连接状态与可用工具"
+usage = "/mcp"
+
+[[entries]]
+en = "/plugin"
+en_desc_prefix = "Open the interactive Plugins"
+zh = "管理插件与市场"
+detail = "打开插件管理器，或直接执行安装、卸载、启停与列举操作"
+usage = "/plugin [子命令]"
+
+[[entries]]
+en = "/schedule"
+en_desc_prefix = "Set a one-shot timer"
+zh = "设置定时或周期任务"
+detail = "创建一次性计时器或周期性 Cron 计划，到点按指令唤醒"
+usage = "/schedule <时间> <任务>"
+
+[[entries]]
+en = "/skills"
+en_desc_prefix = "Browse loaded local and global"
+zh = "查看已加载的 Skill"
+detail = "浏览本地与全局 Agent Skill，可用 /skills reload 重载"
+usage = "/skills [reload]"
+
+[[entries]]
+en = "/tasks"
+en_desc_prefix = "Open the Task Manager"
+zh = "打开后台任务管理器"
+detail = "查看并监控后台 Shell 命令与异步任务的实时运行日志"
+usage = "/tasks"
+
+# ==============================================================================
+# 5. 配置、模型与账号（Configurations & Account）
+# ==============================================================================
+
+[[entries]]
+en = "/config"
+en_desc_prefix = "Open the interactive Settings"
+zh = "打开交互式设置面板"
+detail = "在 TUI 内可视化查看与修改 CLI 配置项并写入 settings.json"
+usage = "/config（同 /settings）"
+
+[[entries]]
+en = "/effort"
+en_desc_prefix = "Set or inspect the active"
+zh = "调整模型推理强度"
+detail = "查看或设置当前模型的推理强度级别（low 至 max）"
+usage = "/effort [级别]"
+
+[[entries]]
+en = "/keybindings"
+en_desc_prefix = "Open the interactive Keyboard"
+zh = "编辑键盘快捷键"
+detail = "打开交互式键盘快捷键编辑器，自定义 TUI 操作键位"
+usage = "/keybindings"
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "Choose your preferred reasoning"
+zh = "切换默认推理模型"
+detail = "选择跨会话持久生效的默认模型，也可附带参数单次调用"
+usage = "/model [模型 提示词]"
+
+[[entries]]
+en = "/permissions"
+en_desc_prefix = "Open the interactive tool"
+zh = "管理工具权限策略"
+detail = "打开工具权限管理面板，配置沙箱与读写命令的放行规则"
+usage = "/permissions"
+
+[[entries]]
+en = "/statusline"
+en_desc_prefix = "Open the Status Bar"
+zh = "自定义底部状态栏"
+detail = "打开状态栏自定义面板，调整终端底部展示的信息字段"
+usage = "/statusline"
+
+[[entries]]
+en = "/title"
+en_desc_prefix = "Toggle or set terminal window"
+zh = "设置终端窗口标题"
+detail = "开启、关闭或自定义终端窗口标题的自动更新行为"
+usage = "/title [on|off]"
+
+[[entries]]
+en = "/credits"
+en_desc_prefix = "View remaining AI credits"
+zh = "查看剩余 AI 额度"
+detail = "查询当前账号可用的 AI 额度余额与官方充值购买入口"
+usage = "/credits"
+
+[[entries]]
+en = "/logout"
+en_desc_prefix = "Disconnect your profile"
+zh = "退出账号并清除凭据"
+detail = "断开当前登录账号，并从系统密钥环清除认证 Token"
+usage = "/logout"
+
+# ==============================================================================
+# 6. 官方内置命令别名（Official Built-in Aliases）
+# ==============================================================================
+
+[[entries]]
+en = "/quit"
+en_desc_prefix = "Close the TUI session"
+zh = "退出当前 TUI 会话"
+usage = "/quit（同 /exit）"
+
+[[entries]]
+en = "/new"
+en_desc_prefix = "Clear the terminal"
+zh = "清屏并重置对话"
+detail = "/clear 的官方别名，清空终端画面并开启全新对话上下文"
+usage = "/new（同 /clear）"
+
+[[entries]]
+en = "/cs"
+en_desc_prefix = "Open the interactive Code Search"
+zh = "打开代码搜索面板"
+detail = "/codesearch 的简写别名，快速在工作区内交互式搜索代码"
+usage = "/cs <关键词>"
+
+[[entries]]
+en = "/search"
+en_desc_prefix = "Open the interactive Code Search"
+zh = "打开代码搜索面板"
+detail = "/codesearch 的官方别名，打开交互式面板搜索工作区代码"
+usage = "/search <关键词>"
+
+[[entries]]
+en = "/settings"
+en_desc_prefix = "Open the interactive Settings"
+zh = "打开交互式设置面板"
+detail = "/config 的官方别名，可视化调整 CLI 设置并持久化保存"
+usage = "/settings（同 /config）"
+
+[[entries]]
+en = "/branch"
+en_desc_prefix = "Clone the current conversation"
+zh = "分叉当前对话会话"
+detail = "/fork 的官方别名，将当前对话克隆为新的并行会话线程"
+usage = "/branch（同 /fork）"
+
+[[entries]]
+en = "/plugins"
+en_desc_prefix = "Open the interactive Plugins"
+zh = "管理插件与市场"
+detail = "/plugin 的官方别名，打开插件管理器或执行内联插件操作"
+usage = "/plugins [子命令]"
+
+[[entries]]
+en = "/switch"
+en_desc_prefix = "Open the conversation picker"
+zh = "恢复历史对话会话"
+detail = "/resume 的官方别名，打开历史会话选择器切换至以往对话"
+usage = "/switch（同 /resume）"
+
+[[entries]]
+en = "/conversation"
+en_desc_prefix = "Open the conversation picker"
+zh = "恢复历史对话会话"
+detail = "/resume 的官方别名，浏览并加载之前的历史对话会话"
+usage = "/conversation"
+
+[[entries]]
+en = "/undo"
+en_desc_prefix = "Roll back your conversation"
+zh = "回滚历史对话节点"
+detail = "/rewind 的官方别名，将当前对话历史回退到早前消息"
+usage = "/undo（同 /rewind）"
+
+[[entries]]
+en = "/quota"
+en_desc_prefix = "Display model quota usage"
+zh = "查看模型配额用量"
+detail = "/usage 的官方别名，展示当前账号各模型的配额使用情况"
+usage = "/quota（同 /usage）"

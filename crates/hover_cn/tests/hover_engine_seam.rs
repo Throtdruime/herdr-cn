@@ -1222,21 +1222,25 @@ zh = "等待人工确认"
     assert_eq!(hover_cn::truncate_to_cols("中文悬停释义", 5), "中文…");
 }
 
-#[test]
-fn committed_host_dictionary_loads_cleanly_and_matches_real_tui_elements() {
-    const SCREEN_WIDTH: u16 = 100;
+fn load_committed_dicts(required_file: &str) -> HoverEngine {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(std::path::Path::parent)
         .expect("workspace root");
     let dicts_dir = repo_root.join("dicts");
     assert!(
-        dicts_dir.join("host.toml").is_file(),
-        "dicts/host.toml must exist"
+        dicts_dir.join(required_file).is_file(),
+        "dicts/{required_file} must exist"
     );
-
     let engine = HoverEngine::load_from_dir(&dicts_dir);
     assert!(engine.has_dictionaries());
+    engine
+}
+
+#[test]
+fn committed_host_dictionary_loads_cleanly_and_matches_real_tui_elements() {
+    const SCREEN_WIDTH: u16 = 100;
+    let engine = load_committed_dicts("host.toml");
 
     let mut frame = ScreenFrame::new(SCREEN_WIDTH, 12);
     let samples = [
@@ -1265,6 +1269,39 @@ fn committed_host_dictionary_loads_cleanly_and_matches_real_tui_elements() {
             out.bar_text.starts_with(&format!("[{expected_key}] ｜ ")),
             "unexpected bar text for {expected_key:?}: {:?}",
             out.bar_text
+        );
+    }
+}
+
+#[test]
+fn committed_agy_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
+    const SCREEN_WIDTH: u16 = 120;
+    let engine = load_committed_dicts("agy.toml");
+
+    let mut frame = ScreenFrame::new(SCREEN_WIDTH, 12);
+    frame.add_zone(Rect::new(0, 0, SCREEN_WIDTH, 12), MatchZone::agent("agy"));
+
+    // Built-in slash command completion menu rows (hovering over description text hits continuous hotzone)
+    frame.put_str(0, 0, "  /add-dir   Add a directory path to the active workspace.");
+    frame.put_str(1, 0, "  /compact   Summarize the conversation so far into a checkpoint.");
+    frame.put_str(2, 0, "  /effort    Set or inspect the active model's reasoning effort level.");
+    frame.put_str(3, 0, "  /quit");
+    // User custom skill must NOT match
+    frame.put_str(4, 0, "  /my-custom-skill   Custom user skill description");
+
+    for (row, col, expected) in [
+        (0u16, 25u16, Some("/add-dir")),
+        (1u16, 30u16, Some("/compact")),
+        (2u16, 28u16, Some("/effort")),
+        (3u16, 4u16, Some("/quit")),
+        (4u16, 6u16, None),
+    ] {
+        let out = engine.evaluate_frame(&frame, col, row, SCREEN_WIDTH);
+        assert_eq!(
+            out.matched_key.as_deref(),
+            expected,
+            "row {row} col {col} expected {expected:?}, got {:?}",
+            out.matched_key
         );
     }
 }
