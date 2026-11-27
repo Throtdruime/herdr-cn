@@ -118,6 +118,14 @@ jobs:
           workspaces: upstream-herdr -> target
           key: herdr-cn-${{ env.TARGET_TRIPLE }}-${{ inputs.upstream_version }}
 
+      - name: Run injected client shell hover_bar integration tests
+        working-directory: upstream-herdr
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+          cargo test --locked --bin herdr hover_bar::tests
+
       - name: Build static Linux x64 binary
         working-directory: upstream-herdr
         shell: bash
