@@ -1,0 +1,985 @@
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-27"
+
+# ==============================================================================
+# 1. 左侧边栏标题、控件与多机连接状态
+# ==============================================================================
+
+[[entries]]
+en = "spaces"
+zh = "工作区列表栏"
+detail = "展示当前会话下的全部工作区、分支与 Agent 汇总状态"
+usage = "prefix+w 快速导航"
+
+[[entries]]
+en = "agents"
+zh = "Agent 监控列表"
+detail = "汇总所有窗格中检测到的编码 Agent 及其当前状态"
+usage = "点击直达对应窗格"
+
+[[entries]]
+en = "machines"
+zh = "已连接机器列表"
+detail = "在同一窗口内统一管理本机与已保存的 SSH 远程主机"
+
+[[entries]]
+en = "Local"
+zh = "本机工作环境"
+detail = "当前电脑本地运行的 herdr 后台服务器与工作区"
+
+[[entries]]
+en = "grouped"
+zh = "按工作区分组"
+detail = "Agent 列表按所属工作区归类排列，点击可切换排序"
+
+[[entries]]
+en = "priority"
+zh = "按优先级排序"
+detail = "将等待人工处理的 Agent 置顶显示，点击可切换排序"
+
+[[entries]]
+en = "menu"
+zh = "打开全局菜单"
+detail = "快速访问设置、快捷键帮助、重载配置、更新日志与分离"
+
+[[entries]]
+en = "new"
+zh = "新建工作区"
+detail = "以当前目录为基准创建一个新的独立工作区容器"
+usage = "prefix+shift+n"
+
+[[entries]]
+en = "worktree/"
+zh = "Git Worktree 检出"
+detail = "隶属于同一 Git 仓库的独立分支工作目录，支持并行开发"
+
+[[entries]]
+en = "no matching agents"
+zh = "无匹配的 Agent"
+
+[[entries]]
+en = "connecting"
+zh = "正在连接机器"
+detail = "客户端正在与目标 SSH 远程主机建立 herdr 会话连接"
+
+[[entries]]
+en = "online"
+zh = "远程机器在线"
+detail = "已成功连接到远程 herdr 服务器，可正常收发交互"
+
+[[entries]]
+en = "reconnecting"
+zh = "正在自动重连"
+detail = "远程连接暂时中断，客户端正在后台尝试恢复会话"
+
+[[entries]]
+en = "attention"
+zh = "连接需要处理"
+detail = "远程机器连接异常或需要认证，请检查状态与诊断提示"
+
+[[entries]]
+en = "disabled"
+zh = "已停用该机器"
+detail = "此远程主机配置当前处于停用状态，不会自动建立连接"
+
+[[entries]]
+en = "! auth"
+zh = "需要认证授权"
+detail = "SSH 登录认证失败或凭证已过期，请重新验证后重连"
+
+[[entries]]
+en = "! error"
+zh = "远程连接出错"
+detail = "与该远程主机通信失败，点击查看诊断信息与重连命令"
+
+# ==============================================================================
+# 2. 核心 Agent 状态词与通知提示
+# ==============================================================================
+
+[[entries]]
+en = "blocked"
+zh = "等待人工确认"
+detail = "Agent 已暂停，正在等待权限审批、输入或决策回复"
+usage = "prefix+o 跳转处理"
+
+[[entries]]
+en = "working"
+zh = "Agent 正在运行"
+detail = "Agent 正在执行命令、读写代码或生成回复，无需干预"
+
+[[entries]]
+en = "done"
+zh = "任务已完成待看"
+detail = "Agent 已完成本轮工作，但你尚未切入该窗格查看结果"
+usage = "prefix+o 跳转查看"
+
+[[entries]]
+en = "idle"
+zh = "Agent 空闲待命"
+detail = "Agent 当前未在运行且结果已查看，随时可输入新指令"
+
+[[entries]]
+en = "needs attention"
+zh = "需要你尽快处理"
+detail = "后台有 Agent 进入等待确认状态，按快捷键可直接跳转"
+usage = "prefix+o 跳转"
+
+[[entries]]
+en = "finished"
+zh = "后台任务已完成"
+detail = "后台 Agent 已结束当前回合，可切换过去验收改动"
+usage = "prefix+o 查看"
+
+# ==============================================================================
+# 3. 底部模式栏与状态反馈
+# ==============================================================================
+
+[[entries]]
+en = "PREFIX"
+zh = "前缀命令模式"
+detail = "已按下前缀键，下一次按键将作为 herdr 控制指令执行"
+usage = "默认 ctrl+b 进入"
+
+[[entries]]
+en = "NAVIGATE"
+zh = "工作区导航模式"
+detail = "常驻键盘导航状态，用方向键选工作区、Tab 切窗格"
+usage = "prefix+w 进入 / esc 退出"
+
+[[entries]]
+en = "RESIZE"
+zh = "窗格尺寸调整模式"
+detail = "用 h/l 调整窗格宽度、j/k 调整高度，完成后按 Esc"
+usage = "prefix+r 进入 / esc 退出"
+
+[[entries]]
+en = "COPY"
+zh = "键盘复制模式"
+detail = "在当前窗格历史输出中用类 Vim 按键移动、搜索并复制"
+usage = "prefix+[ 进入 / q 退出"
+
+[[entries]]
+en = "ERROR"
+zh = "操作错误提示"
+detail = "最近一次操作未成功执行，请查看右侧具体错误原因"
+
+[[entries]]
+en = "send prefix"
+zh = "透传前缀按键"
+detail = "将原本被 herdr 拦截的前缀键直接发送给当前终端程序"
+
+[[entries]]
+en = "workspace nav"
+zh = "进入工作区导航"
+detail = "切换到键盘导航模式以快速浏览工作区与切换窗格"
+usage = "prefix+w"
+
+[[entries]]
+en = "selecting"
+zh = "正在框选文本"
+detail = "复制模式已开启选区，移动光标扩展范围后按 y 复制"
+
+[[entries]]
+en = "select"
+zh = "开启文本选区"
+detail = "在复制模式下按 v 或空格标记起点，再移动光标选择"
+usage = "v / space"
+
+[[entries]]
+en = "copied to clipboard"
+zh = "已复制到剪贴板"
+
+# ==============================================================================
+# 4. 全局菜单与右键上下文菜单
+# ==============================================================================
+
+[[entries]]
+en = "settings"
+zh = "打开设置面板"
+detail = "配置主题配色、状态指示符、声音、弹窗通知与 Agent 集成"
+usage = "prefix+s"
+
+[[entries]]
+en = "keybinds"
+zh = "快捷键帮助页"
+detail = "查看并按关键字搜索当前生效的全部 herdr 按键绑定"
+usage = "prefix+?"
+
+[[entries]]
+en = "reload config"
+zh = "重新加载配置"
+detail = "立即从磁盘重新读取配置文件，使主题与键位改动生效"
+usage = "prefix+shift+r"
+
+[[entries]]
+en = "update ready"
+zh = "检测到版本更新"
+detail = "上游发布了新版本；herdr-cn 请前往定制仓库获取更新"
+
+[[entries]]
+en = "what's new"
+zh = "查看版本更新日志"
+detail = "打开当前版本的更新说明，了解新增特性与行为变化"
+
+[[entries]]
+en = "detach"
+zh = "分离当前客户端"
+detail = "退出当前终端视图，后台服务器与所有 Agent 继续运行"
+usage = "prefix+q"
+
+[[entries]]
+en = "Rename"
+zh = "重命名当前项"
+
+[[entries]]
+en = "Close"
+zh = "关闭当前项"
+
+[[entries]]
+en = "New worktree"
+zh = "新建 Git Worktree"
+detail = "基于分支创建独立工作目录并作为新工作区打开"
+usage = "prefix+shift+g"
+
+[[entries]]
+en = "Open worktree..."
+zh = "打开已有 Worktree"
+detail = "列出当前仓库已存在的 Git Worktree 检出并打开工作区"
+
+[[entries]]
+en = "Delete worktree checkout..."
+zh = "删除 Worktree 检出"
+detail = "移除对应 Worktree 检出目录并关闭工作区，保留 Git 分支"
+
+[[entries]]
+en = "Close group"
+zh = "关闭 Worktree 分组"
+detail = "一次性关闭主仓库及其下所有关联的 Worktree 工作区"
+
+[[entries]]
+en = "Expand"
+zh = "展开 Worktree 分组"
+
+[[entries]]
+en = "Collapse"
+zh = "折叠 Worktree 分组"
+
+[[entries]]
+en = "New tab"
+zh = "新建标签页"
+detail = "在当前工作区内创建一个新的空白布局标签页"
+usage = "prefix+c"
+
+[[entries]]
+en = "Rename pane"
+zh = "重命名当前窗格"
+usage = "prefix+shift+p"
+
+[[entries]]
+en = "Clear pane name"
+zh = "清除窗格自定义名"
+detail = "移除手动设置的窗格名称，恢复显示终端默认标题"
+
+[[entries]]
+en = "Swap with focused pane"
+zh = "与聚焦窗格互换"
+detail = "将右键所指窗格与当前正在聚焦的窗格交换布局位置"
+
+[[entries]]
+en = "Split right"
+zh = "向右分割窗格"
+detail = "在当前窗格右侧垂直切分出一个新的终端窗格"
+usage = "prefix+v"
+
+[[entries]]
+en = "Split down"
+zh = "向下分割窗格"
+detail = "在当前窗格下方水平切分出一个新的终端窗格"
+usage = "prefix+-"
+
+[[entries]]
+en = "Zoom"
+zh = "放大或还原窗格"
+detail = "临时将当前窗格全屏占满标签页，再次触发还原布局"
+usage = "prefix+z"
+
+[[entries]]
+en = "Use Herdr right-click menu"
+zh = "启用 herdr 右键菜单"
+detail = "右键点击该窗格时弹出 herdr 菜单而非透传给内部程序"
+
+[[entries]]
+en = "Send right-clicks to pane"
+zh = "右键透传给窗格"
+detail = "右键点击直接交给窗格内程序处理（如 Vim 或 TUI 应用）"
+
+[[entries]]
+en = "Close pane"
+zh = "关闭当前窗格"
+usage = "prefix+x"
+
+# ==============================================================================
+# 5. 快捷键帮助页（分组与命令项）
+# ==============================================================================
+
+[[entries]]
+en = "global"
+zh = "全局操作分组"
+detail = "在任意界面通用的前缀模式、设置、帮助、重载与分离键位"
+
+[[entries]]
+en = "navigation"
+zh = "导航模式分组"
+detail = "进入工作区导航模式后用于浏览工作区与切换窗格的键位"
+
+[[entries]]
+en = "workspaces / tabs"
+zh = "工作区与标签页组"
+detail = "管理工作区、Git Worktree、Agent 跳转与标签页的键位"
+
+[[entries]]
+en = "panes"
+zh = "窗格操作分组"
+detail = "分割、关闭、缩放、调整大小、复制与切换窗格焦点的键位"
+
+[[entries]]
+en = "custom"
+zh = "自定义命令分组"
+detail = "用户在配置文件中自行绑定的快捷命令列表"
+
+[[entries]]
+en = "prefix mode"
+zh = "进入前缀模式"
+detail = "按下前缀键后等待输入下一个 herdr 控制快捷键"
+usage = "默认 ctrl+b"
+
+[[entries]]
+en = "open notification target"
+zh = "跳转最新通知目标"
+detail = "直接切到最近触发等待确认或完成通知的 Agent 窗格"
+usage = "prefix+o"
+
+[[entries]]
+en = "workspace list"
+zh = "上下选择工作区"
+detail = "在导航模式下于侧边栏工作区列表中上下移动选中项"
+
+[[entries]]
+en = "move focus"
+zh = "按方向移动焦点"
+detail = "在当前标签页的多个窗格之间按上下左右方向切换焦点"
+
+[[entries]]
+en = "cycle pane"
+zh = "循环切换窗格"
+usage = "tab / shift+tab"
+
+[[entries]]
+en = "open workspace"
+zh = "确认打开工作区"
+usage = "enter"
+
+[[entries]]
+en = "switch workspace"
+zh = "按编号切工作区"
+usage = "1..9"
+
+[[entries]]
+en = "workspace navigation"
+zh = "进入工作区导航"
+detail = "打开常驻导航模式，纯键盘在工作区与窗格间快速切换"
+usage = "prefix+w"
+
+[[entries]]
+en = "session navigator"
+zh = "打开全局跳转器"
+detail = "弹出 Go to 搜索面板，跨机器按名称或状态直达任意终端"
+usage = "prefix+g"
+
+[[entries]]
+en = "new workspace"
+zh = "新建工作区"
+usage = "prefix+shift+n"
+
+[[entries]]
+en = "new worktree"
+zh = "新建 Git Worktree"
+detail = "为当前 Git 仓库创建新分支检出并打开对应工作区"
+usage = "prefix+shift+g"
+
+[[entries]]
+en = "open worktree"
+zh = "打开已有 Worktree"
+detail = "浏览并打开当前仓库已创建的 Git Worktree 工作区"
+
+[[entries]]
+en = "delete worktree checkout"
+zh = "删除 Worktree 检出"
+detail = "清理当前 Worktree 检出目录并关闭工作区，不删除分支"
+
+[[entries]]
+en = "rename workspace"
+zh = "重命名工作区"
+usage = "prefix+shift+w"
+
+[[entries]]
+en = "close workspace"
+zh = "关闭工作区"
+detail = "关闭当前工作区及其包含的所有标签页与终端窗格"
+usage = "prefix+shift+d"
+
+[[entries]]
+en = "previous workspace"
+zh = "切到上一个工作区"
+
+[[entries]]
+en = "next workspace"
+zh = "切到下一个工作区"
+
+[[entries]]
+en = "switch workspace 1-9"
+zh = "按序号切换工作区"
+
+[[entries]]
+en = "previous agent"
+zh = "切到上一个 Agent"
+
+[[entries]]
+en = "next agent"
+zh = "切到下一个 Agent"
+
+[[entries]]
+en = "focus agent 1-9"
+zh = "按序号聚焦 Agent"
+
+[[entries]]
+en = "new tab"
+zh = "新建标签页"
+usage = "prefix+c"
+
+[[entries]]
+en = "rename tab"
+zh = "重命名标签页"
+usage = "prefix+shift+t"
+
+[[entries]]
+en = "previous tab"
+zh = "切到上一个标签页"
+usage = "prefix+p"
+
+[[entries]]
+en = "next tab"
+zh = "切到下一个标签页"
+usage = "prefix+n"
+
+[[entries]]
+en = "move tab left"
+zh = "标签页向左移动"
+
+[[entries]]
+en = "move tab right"
+zh = "标签页向右移动"
+
+[[entries]]
+en = "switch tab 1-9"
+zh = "按序号切换标签页"
+usage = "prefix+1..9"
+
+[[entries]]
+en = "close tab"
+zh = "关闭当前标签页"
+usage = "prefix+shift+x"
+
+[[entries]]
+en = "split vertical"
+zh = "左右垂直分屏"
+detail = "在当前窗格右侧切分出新窗格（与向右分割相同）"
+usage = "prefix+v"
+
+[[entries]]
+en = "split horizontal"
+zh = "上下水平分屏"
+detail = "在当前窗格下方切分出新窗格（与向下分割相同）"
+usage = "prefix+-"
+
+[[entries]]
+en = "close pane"
+zh = "关闭当前窗格"
+usage = "prefix+x"
+
+[[entries]]
+en = "rename pane"
+zh = "重命名当前窗格"
+usage = "prefix+shift+p"
+
+[[entries]]
+en = "edit scrollback"
+zh = "编辑器打开回滚日志"
+detail = "将当前窗格的历史输出导入外部编辑器以便搜索或复制"
+usage = "prefix+e"
+
+[[entries]]
+en = "clear pane"
+zh = "清空窗格屏幕输出"
+
+[[entries]]
+en = "copy mode"
+zh = "进入键盘复制模式"
+detail = "暂停滚屏并用键盘浏览历史输出、搜索关键字与复制文本"
+usage = "prefix+["
+
+[[entries]]
+en = "zoom pane"
+zh = "全屏放大当前窗格"
+detail = "临时独占整个标签页区域，再次按键恢复原分屏布局"
+usage = "prefix+z"
+
+[[entries]]
+en = "resize mode"
+zh = "调整窗格尺寸"
+detail = "进入连续调整模式，按 h/j/k/l 微调当前窗格尺寸"
+usage = "prefix+r"
+
+[[entries]]
+en = "resize pane left"
+zh = "窗格边界向左调"
+
+[[entries]]
+en = "resize pane down"
+zh = "窗格边界向下调"
+
+[[entries]]
+en = "resize pane up"
+zh = "窗格边界向上调"
+
+[[entries]]
+en = "resize pane right"
+zh = "窗格边界向右调"
+
+[[entries]]
+en = "toggle sidebar"
+zh = "展开或收起侧边栏"
+detail = "在完整侧边栏与窄图标栏之间切换，腾出更多终端宽度"
+usage = "prefix+b"
+
+[[entries]]
+en = "focus pane left"
+zh = "聚焦左侧窗格"
+usage = "prefix+h"
+
+[[entries]]
+en = "focus pane down"
+zh = "聚焦下方窗格"
+usage = "prefix+j"
+
+[[entries]]
+en = "focus pane up"
+zh = "聚焦上方窗格"
+usage = "prefix+k"
+
+[[entries]]
+en = "focus pane right"
+zh = "聚焦右侧窗格"
+usage = "prefix+l"
+
+[[entries]]
+en = "cycle pane next"
+zh = "切到下一个窗格"
+usage = "prefix+tab"
+
+[[entries]]
+en = "cycle pane previous"
+zh = "切到上一个窗格"
+usage = "prefix+shift+tab"
+
+[[entries]]
+en = "last pane"
+zh = "回到上一个窗格"
+detail = "在最近聚焦过的两个窗格之间快速来回切换"
+
+[[entries]]
+en = "custom command"
+zh = "执行自定义命令"
+detail = "运行你在 herdr 配置文件中定义的快捷命令动作"
+
+[[entries]]
+en = "unset"
+zh = "未绑定快捷键"
+detail = "该动作默认未分配按键，可在配置文件的 keys 段自行绑定"
+
+[[entries]]
+en = "no matching keybinds"
+zh = "无匹配的快捷键"
+
+[[entries]]
+en = "press / to filter by command or shortcut"
+zh = "按 / 搜索命令或键位"
+detail = "输入命令名或按键组合关键字即可实时筛选快捷键列表"
+usage = "按 / 开始筛选"
+
+# ==============================================================================
+# 6. 设置页（标签栏、选项与 Agent 集成状态）
+# ==============================================================================
+
+[[entries]]
+en = "theme"
+zh = "界面主题配色"
+detail = "切换 herdr 界面使用的终端配色方案，选中即时预览"
+
+[[entries]]
+en = "indicators"
+zh = "状态指示符样式"
+detail = "选择侧边栏中表示 Agent 状态的颜色圆点或差异符号"
+
+[[entries]]
+en = "sound"
+zh = "声音提醒设置"
+detail = "控制在后台 Agent 状态变化时是否播放提示音"
+
+[[entries]]
+en = "toasts"
+zh = "通知弹窗设置"
+detail = "选择后台 Agent 触发提醒时弹窗通知的展示方式"
+
+[[entries]]
+en = "integrations"
+zh = "Agent 集成管理"
+detail = "为已安装的编码 Agent 配置官方集成以支持会话恢复"
+
+[[entries]]
+en = "agent status indicators"
+zh = "Agent 状态指示符"
+detail = "在纯色圆点与不同形状符号之间选择侧边栏状态标识"
+
+[[entries]]
+en = "color dots"
+zh = "彩色圆点样式"
+detail = "用不同颜色的圆点区分 blocked、working、done 与 idle"
+
+[[entries]]
+en = "distinct symbols"
+zh = "差异化符号样式"
+detail = "用 ×、◐、✓、○ 等不同形状区分状态，更利于色弱辨识"
+
+[[entries]]
+en = "sound alerts"
+zh = "声音提醒开关"
+detail = "后台 Agent 完成或等待确认时自动播放终端提示音"
+
+[[entries]]
+en = "on"
+zh = "开启此项功能"
+
+[[entries]]
+en = "off"
+zh = "关闭此项功能"
+
+[[entries]]
+en = "notification popups"
+zh = "后台通知弹窗方式"
+detail = "设置后台 Agent 状态变化时弹窗提示的送达渠道"
+
+[[entries]]
+en = "inside herdr"
+zh = "在 herdr 内弹窗"
+detail = "仅在 herdr 界面内部右上角展示轻量提示条，不打扰系统"
+
+[[entries]]
+en = "via terminal"
+zh = "通过终端发送通知"
+detail = "利用终端模拟器的通知协议（OSC）触发桌面提醒"
+
+[[entries]]
+en = "via system"
+zh = "通过系统通知中心"
+detail = "直接调用操作系统的原生通知服务弹出桌面提醒"
+
+[[entries]]
+en = "agent integrations"
+zh = "Agent 原生集成"
+detail = "安装后可在服务器重启时恢复 Agent 会话并精准上报状态"
+
+[[entries]]
+en = "loading integrations…"
+zh = "正在扫描集成状态"
+
+[[entries]]
+en = "no integration targets available"
+zh = "未检测到可集成目标"
+detail = "PATH 中未发现受支持的编码 Agent，安装后可在此配置"
+
+[[entries]]
+en = "installed"
+zh = "集成已安装最新"
+detail = "该 Agent 的 herdr 集成已就绪且为当前推荐版本"
+
+[[entries]]
+en = "update available"
+zh = "集成有可用更新"
+detail = "已安装的集成版本较旧，按回车可升级到最新集成脚本"
+
+[[entries]]
+en = "available"
+zh = "可安装此集成"
+detail = "已在系统中检测到该 Agent，按回车即可一键安装集成"
+
+[[entries]]
+en = "not found"
+zh = "未检测到该工具"
+detail = "当前机器的 PATH 环境变量中未找到此编码 Agent 命令"
+
+[[entries]]
+en = "installing…"
+zh = "正在安装集成中"
+
+# ==============================================================================
+# 7. 选择器与弹层（Go to / Worktree / 窄屏抽屉）
+# ==============================================================================
+
+[[entries]]
+en = "Go to"
+zh = "全局快速跳转器"
+detail = "跨机器搜索并直达任意工作区、Agent 或普通终端窗格"
+usage = "prefix+g 打开"
+
+[[entries]]
+en = "search agents and terminals"
+zh = "搜索 Agent 或终端"
+detail = "按名称、分支或状态筛选列表，可按 b/w/i/d 快速过滤"
+usage = "按 / 输入关键字"
+
+[[entries]]
+en = "No matching agents or terminals"
+zh = "无匹配的终端项"
+
+[[entries]]
+en = "terminal"
+zh = "普通终端窗格"
+detail = "未检测到编码 Agent 运行的常规 Shell 终端实例"
+
+[[entries]]
+en = "terminals"
+zh = "终端窗格总数"
+detail = "当前筛选条件下匹配的 Agent 与普通终端窗格总计"
+
+[[entries]]
+en = "shell"
+zh = "交互式 Shell 终端"
+detail = "运行普通命令行 Shell 而非编码 Agent 的窗格类型"
+
+[[entries]]
+en = "branch"
+zh = "目标 Git 分支名"
+detail = "输入要检出或新建的分支名，用于创建独立 Worktree"
+
+[[entries]]
+en = "checkout"
+zh = "Worktree 检出路径"
+detail = "即将创建的 Git Worktree 在本地磁盘上的目录位置"
+
+[[entries]]
+en = "creating…"
+zh = "正在创建 Worktree"
+
+[[entries]]
+en = "filter worktrees"
+zh = "筛选已有 Worktree"
+detail = "输入分支名或路径关键字快速定位要打开的 Worktree"
+usage = "按 / 开始筛选"
+
+[[entries]]
+en = "checkouts"
+zh = "Worktree 检出数"
+detail = "当前仓库下检测到的 Git Worktree 独立工作目录数量"
+
+[[entries]]
+en = "no matching worktrees"
+zh = "无匹配的 Worktree"
+
+[[entries]]
+en = "opening…"
+zh = "正在打开 Worktree"
+
+[[entries]]
+en = "removing…"
+zh = "正在移除 Worktree"
+
+[[entries]]
+en = "open"
+zh = "已在 herdr 中打开"
+detail = "该 Git Worktree 检出已对应一个活跃的工作区，选中直达"
+
+[[entries]]
+en = "detached"
+zh = "游离 HEAD 状态"
+detail = "该 Worktree 当前直接检出某个提交而非指向具体分支"
+
+[[entries]]
+en = "root"
+zh = "主仓库根目录"
+detail = "原始 Git 仓库主工作区，不可作为附加 Worktree 删除"
+
+[[entries]]
+en = "no workspace"
+zh = "暂无可用工作区"
+
+[[entries]]
+en = "switch"
+zh = "切换抽屉面板"
+detail = "在窄屏布局下打开快捷抽屉，切换机器、Agent 与工作区"
+
+[[entries]]
+en = "no agents"
+zh = "当前无运行 Agent"
+
+[[entries]]
+en = "all idle"
+zh = "全部 Agent 均空闲"
+
+[[entries]]
+en = "tabs"
+zh = "标签页列表"
+
+# ==============================================================================
+# 8. 确认提示、错误弹窗与通用弹层按钮
+# ==============================================================================
+
+[[entries]]
+en = "Close workspace?"
+zh = "确认关闭工作区？"
+detail = "关闭后将终止该工作区内的所有标签页与后台终端进程"
+usage = "回车确认 / Esc 取消"
+
+[[entries]]
+en = "Close worktree group?"
+zh = "关闭 Worktree 分组？"
+detail = "将一并关闭主仓库及下方全部 Worktree 关联工作区"
+usage = "回车确认 / Esc 取消"
+
+[[entries]]
+en = "delete worktree checkout?"
+zh = "确认删除 Worktree？"
+detail = "将删除磁盘上的检出目录并关闭对应工作区，不删分支"
+usage = "回车移除 / Esc 取消"
+
+[[entries]]
+en = "The branch is not deleted. The Herdr workspace will close."
+zh = "保留分支仅关工作区"
+detail = "删除 Worktree 检出目录不会丢弃 Git 分支与已提交历史"
+
+[[entries]]
+en = "Dirty or untracked files will be permanently deleted."
+zh = "未提交文件将永久删除"
+detail = "检测到未保存改动或未跟踪文件，强制删除后无法找回"
+
+[[entries]]
+en = "Confirm workspace first"
+zh = "请先确认选中工作区"
+detail = "需先选中可用工作区并按回车进入，再执行窗格相关操作"
+
+[[entries]]
+en = "Action unavailable"
+zh = "当前服务器不支持"
+detail = "远程或本地后台服务器版本较旧，需升级重启后才能使用"
+
+[[entries]]
+en = "Action rejected"
+zh = "操作已被服务器拒绝"
+detail = "目标状态已变化或不满足前置条件，请检查后重试"
+
+[[entries]]
+en = "Action interrupted"
+zh = "操作被中途打断"
+detail = "与服务器的交互被取消，建议先确认当前状态再重试"
+
+[[entries]]
+en = "Server unavailable"
+zh = "后台服务器不可用"
+detail = "无法连接当前会话的 herdr 服务器，请检查进程或网络"
+
+[[entries]]
+en = "Server timed out"
+zh = "服务器响应超时"
+detail = "后台服务器未在限定时间内返回结果，可能正处于高负载"
+
+[[entries]]
+en = "Endpoint unavailable"
+zh = "目标机器当前不可用"
+detail = "所选本机或远程端点尚未就绪，请先切换到在线机器"
+
+[[entries]]
+en = "Paste rejected"
+zh = "粘贴内容被拒绝"
+detail = "终端剪贴板内容超出限制或当前端点不支持该粘贴类型"
+
+[[entries]]
+en = "what's new in this release"
+zh = "本版本更新亮点"
+detail = "查看当前 herdr 发行版的新增功能、修复项与变更说明"
+
+[[entries]]
+en = "product announcement"
+zh = "官方产品公告"
+detail = "来自 herdr 官方的重要通知，按 Esc 或回车关闭"
+
+[[entries]]
+en = "↵ confirm"
+zh = "回车确认执行"
+
+[[entries]]
+en = "↵ save"
+zh = "回车保存修改"
+
+[[entries]]
+en = "↵ apply"
+zh = "回车应用设置"
+
+[[entries]]
+en = "↵ install"
+zh = "回车安装集成"
+
+[[entries]]
+en = "↵ open"
+zh = "回车打开所选项"
+
+[[entries]]
+en = "↵ create and open"
+zh = "回车创建并打开"
+
+[[entries]]
+en = "↵ remove"
+zh = "回车移除检出"
+
+[[entries]]
+en = "↵ delete anyway"
+zh = "回车强制删除"
+detail = "忽略未提交或未跟踪文件警告，强制清理 Worktree 目录"
+
+[[entries]]
+en = "↵ continue"
+zh = "回车继续下一步"
+
+[[entries]]
+en = "^c clear"
+zh = "清空当前输入"
+usage = "ctrl+c"
+
+[[entries]]
+en = "esc cancel"
+zh = "取消并关闭弹窗"
+usage = "esc"
+
+[[entries]]
+en = "esc close"
+zh = "关闭当前弹层"
+usage = "esc"
+
+[[entries]]
+en = "esc back"
+zh = "返回上一层级"
+usage = "esc"

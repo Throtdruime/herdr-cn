@@ -1222,7 +1222,49 @@ zh = "等待人工确认"
     assert_eq!(hover_cn::truncate_to_cols("中文悬停释义", 5), "中文…");
 }
 
+#[test]
+fn committed_host_dictionary_loads_cleanly_and_matches_real_tui_elements() {
+    const SCREEN_WIDTH: u16 = 100;
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("workspace root");
+    let dicts_dir = repo_root.join("dicts");
+    assert!(
+        dicts_dir.join("host.toml").is_file(),
+        "dicts/host.toml must exist"
+    );
 
+    let engine = HoverEngine::load_from_dir(&dicts_dir);
+    assert!(engine.has_dictionaries());
 
+    let mut frame = ScreenFrame::new(SCREEN_WIDTH, 12);
+    let samples = [
+        (0u16, " spaces", 2u16, "spaces"),
+        (1u16, " ● blocked", 4u16, "blocked"),
+        (2u16, " PREFIX  esc cancel  ctrl+b send prefix ", 3u16, "PREFIX"),
+        (3u16, " prefix+g session navigator", 14u16, "session navigator"),
+        (4u16, " ▸ distinct symbols  × ◐ ✓ ○ ·", 6u16, "distinct symbols"),
+        (5u16, " New worktree", 4u16, "New worktree"),
+        (6u16, " Close workspace?", 4u16, "Close workspace?"),
+        (7u16, " ↵ delete anyway ", 4u16, "↵ delete anyway"),
+        (8u16, " worktree/feat-x", 3u16, "worktree/"),
+        (9u16, " ! auth", 3u16, "! auth"),
+    ];
 
-
+    for (row, line, col, expected_key) in samples {
+        frame.put_str(row, 0, line);
+        let out = engine.evaluate_frame(&frame, col, row, SCREEN_WIDTH);
+        assert_eq!(
+            out.matched_key.as_deref(),
+            Some(expected_key),
+            "expected {expected_key:?} on row {row} ({line:?}), got {:?}",
+            out.matched_key
+        );
+        assert!(
+            out.bar_text.starts_with(&format!("[{expected_key}] ｜ ")),
+            "unexpected bar text for {expected_key:?}: {:?}",
+            out.bar_text
+        );
+    }
+}
