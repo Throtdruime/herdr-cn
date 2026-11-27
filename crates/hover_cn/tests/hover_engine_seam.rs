@@ -2835,3 +2835,20 @@ fn agent_pane_mouse_hover_unifies_to_active_prompt_and_open_menu_only() {
         other => panic!("expected focused agy /clear after unfocused hover, got {other:?}"),
     }
 }
+
+#[test]
+fn unselected_menu_below_typed_prompt_with_offset_command_column_still_pairs() {
+    let engine = load_committed_dicts("agy.toml");
+    let mut frame = ScreenFrame::new(60, 4);
+    frame.add_focused_zone(Rect::new(0, 0, 60, 4), MatchZone::agent("agy"));
+    frame.put_str(0, 0, "  chat prose mentioning /compact in history");
+    frame.put_str(1, 0, "  > /compact");
+    frame.put_str(2, 0, "  /compact    Compact conversation history");
+    frame.put_str(3, 0, "  /help       Show available commands");
+    let hit = engine.evaluate_frame(&frame, 20, 2, 100);
+    assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        hit.underline_span,
+        Some(hover_cn::HitSpan { row: 2, start_col: 2, end_col: 10 })
+    );
+}

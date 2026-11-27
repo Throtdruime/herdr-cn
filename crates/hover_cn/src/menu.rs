@@ -373,16 +373,19 @@ fn scan_below<'a>(
 
                 // If the menu block already has an indicator and the row immediately above is an
                 // active slash prompt (no args/description), stop so it pairs as the Prompt Anchor.
-                if has_ind
-                    && matches!(
-                        parse_prompt_line(prev_slice, prev_row, indicators),
-                        Some(PromptLine::Slash {
-                            has_args: false,
-                            ..
-                        })
-                    )
-                {
-                    break;
+                let prev_is_prompt = matches!(
+                    parse_prompt_line(prev_slice, prev_row, indicators),
+                    Some(PromptLine::Slash {
+                        has_args: false,
+                        ..
+                    })
+                );
+                if prev_is_prompt {
+                    let misaligned = parse_menu_candidate(prev_slice, prev_row, indicators, entries)
+                        .is_some_and(|c| c.cmd_start_col != block.last().unwrap().cmd_start_col);
+                    if has_ind || misaligned {
+                        break;
+                    }
                 }
 
                 let Some(next_cand) = parse_menu_candidate(prev_slice, prev_row, indicators, entries)
