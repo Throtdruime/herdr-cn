@@ -315,8 +315,7 @@ impl ScreenFrame {
             .find_map(|(idx, region)| region.rect.contains(col, row).then_some(idx))
     }
 
-    fn resolve_zone_and_col_bounds(&self, col: u16, row: u16) -> (&MatchZone, u16, u16) {
-        let active_idx = self.topmost_zone_idx(col, row);
+    fn resolve_col_bounds(&self, active_idx: Option<usize>, col: u16, row: u16) -> (u16, u16) {
         let mut start = col;
         while start > 0 && self.topmost_zone_idx(start - 1, row) == active_idx {
             start -= 1;
@@ -325,11 +324,7 @@ impl ScreenFrame {
         while end < self.cols && self.topmost_zone_idx(end, row) == active_idx {
             end += 1;
         }
-        let zone = match active_idx {
-            Some(idx) => &self.zones[idx].zone,
-            None => &MatchZone::Host,
-        };
-        (zone, start, end)
+        (start, end)
     }
 
     fn extract_row_slice(&self, row: u16, start_col: u16, end_col: u16) -> RowSlice {
@@ -435,12 +430,22 @@ impl FrameHoverOutput {
             matched_key: None,
         }
     }
+
+    fn from_hit(hit: RowHit<'_>, bar_height: u16, bar_cols: u16) -> Self {
+        Self {
+            bar_height,
+            bar_text: format_hover_bar(hit.entry, bar_cols),
+            hit_span: Some(hit.hit_span),
+            underline_span: Some(hit.underline_span),
+            matched_key: Some(hit.entry.en.clone()),
+        }
+    }
 }
 
-struct RowHit<'a> {
-    entry: &'a HoverEntry,
-    hit_span: HitSpan,
-    underline_span: HitSpan,
+pub(crate) struct RowHit<'a> {
+    pub(crate) entry: &'a HoverEntry,
+    pub(crate) hit_span: HitSpan,
+    pub(crate) underline_span: HitSpan,
 }
 
 #[derive(Debug, Clone)]
@@ -575,33 +580,50 @@ impl HoverEngine {
             return idle_output();
         }
 
-        let (zone, zone_start_col, zone_end_col) =
-            frame.resolve_zone_and_col_bounds(mouse_col, mouse_row);
-
-        let candidates = match zone {
-            MatchZone::Host if mode.host_enabled => self.dicts.host_entries(),
-            MatchZone::Pane { agent: Some(agent) } if mode.agent_enabled => {
-                self.dicts.agent_entries(agent)
+        let active_idx = frame.topmost_zone_idx(mouse_col, mouse_row);
+        if let Some(idx) = active_idx {
+            let region = &frame.zones[idx];
+            match &region.zone {
+                MatchZone::Pane { agent: Some(agent) } => {
+                    if !mode.agent_enabled {
+                        return idle_output();
+                    }
+                    let entries = self.dicts.agent_entries(agent);
+                    if entries.is_empty() {
+                        return idle_output();
+                    }
+                    return menu::evaluate_pane_hover(
+                        frame,
+                        idx,
+                        region.rect,
+                        agent,
+                        entries,
+                        mouse_col,
+                        mouse_row,
+                    )
+                    .map(|hit| FrameHoverOutput::from_hit(hit, bar_height, bar_cols))
+                    .unwrap_or_else(idle_output);
+                }
+                MatchZone::Pane { agent: None } => return idle_output(),
+                MatchZone::Host => {}
             }
-            MatchZone::Host | MatchZone::Pane { .. } => &[],
-        };
+        }
 
+        if !mode.host_enabled {
+            return idle_output();
+        }
+
+        let candidates = self.dicts.host_entries();
+        let (zone_start_col, zone_end_col) =
+            frame.resolve_col_bounds(active_idx, mouse_col, mouse_row);
         if candidates.is_empty() || zone_start_col >= zone_end_col {
             return idle_output();
         }
 
         let slice = frame.extract_row_slice(mouse_row, zone_start_col, zone_end_col);
-        if let Some(hit) = match_row_slice(&slice, mouse_row, mouse_col, candidates) {
-            return FrameHoverOutput {
-                bar_height,
-                bar_text: format_hover_bar(hit.entry, bar_cols),
-                hit_span: Some(hit.hit_span),
-                underline_span: Some(hit.underline_span),
-                matched_key: Some(hit.entry.en.clone()),
-            };
-        }
-
-        idle_output()
+        match_host_row_slice(&slice, mouse_row, mouse_col, candidates)
+            .map(|hit| FrameHoverOutput::from_hit(hit, bar_height, bar_cols))
+            .unwrap_or_else(idle_output)
     }
 
     pub fn evaluate_focused_menu(&self, frame: &ScreenFrame, bar_cols: u16) -> MenuSelection {
@@ -782,23 +804,6 @@ pub(crate) fn has_valid_boundaries(chars: &[char], pos: usize, end: usize, needl
     left_ok && right_ok
 }
 
-pub(crate) fn is_valid_menu_prefix(prefix: &[char]) -> bool {
-    let mut glyph_count = 0usize;
-    for &ch in prefix {
-        if ch.is_whitespace() {
-            continue;
-        }
-        if ch.is_alphanumeric() || ch == '/' {
-            return false;
-        }
-        glyph_count += 1;
-        if glyph_count > 2 {
-            return false;
-        }
-    }
-    true
-}
-
 fn is_menu_gap_separator(ch: char) -> bool {
     matches!(ch, '-' | '─' | '—' | ':' | '·')
 }
@@ -824,64 +829,18 @@ pub(crate) fn find_menu_description_start(after_cmd: &[char]) -> Option<usize> {
     (saw_ws && idx < after_cmd.len()).then_some(idx)
 }
 
-fn try_menu_hotzone_cols(
-    slice: &RowSlice,
-    pos: usize,
-    end: usize,
-    entry: &HoverEntry,
-) -> Option<(u16, u16)> {
-    if entry.en_chars.first() != Some(&'/') {
-        return None;
-    }
-
-    let left_box_idx = (0..pos).rev().find(|&i| is_vertical_border_char(slice.chars[i]));
-    let prefix_start = left_box_idx.map(|i| i + 1).unwrap_or(0);
-    if !is_valid_menu_prefix(&slice.chars[prefix_start..pos]) {
-        return None;
-    }
-
-    let desc_rel_start = find_menu_description_start(&slice.chars[end..])?;
-    let desc_start = end + desc_rel_start;
-    let right_box_idx =
-        (desc_start..slice.chars.len()).find(|&i| is_vertical_border_char(slice.chars[i]));
-    let search_end = right_box_idx.unwrap_or(slice.chars.len());
-
-    let start_col = match left_box_idx {
-        Some(lb) => slice.char_end_col[lb],
-        None => {
-            let first_non_ws = (0..=pos)
-                .find(|&i| !slice.chars[i].is_whitespace())
-                .unwrap_or(pos);
-            slice.char_start_col[first_non_ws]
-        }
-    };
-    let end_col = match (left_box_idx, right_box_idx) {
-        (Some(_), Some(rb)) => slice.char_start_col[rb],
-        _ => {
-            let last_non_ws = (pos..search_end)
-                .rev()
-                .find(|&i| !slice.chars[i].is_whitespace())
-                .unwrap_or(end - 1);
-            slice.char_end_col[last_non_ws]
-        }
-    };
-
-    (start_col < end_col).then_some((start_col, end_col))
-}
-
-fn find_candidate_hit<'a>(
+fn match_host_row_slice<'a>(
     slice: &RowSlice,
     row: u16,
     mouse_col: u16,
     candidates: &'a [HoverEntry],
-    menu_only: bool,
 ) -> Option<RowHit<'a>> {
+    if slice.chars.is_empty() {
+        return None;
+    }
     for entry in candidates {
         let needle = &entry.en_chars;
         if needle.is_empty() || needle.len() > slice.chars.len() {
-            continue;
-        }
-        if menu_only && needle.first() != Some(&'/') {
             continue;
         }
 
@@ -892,45 +851,21 @@ fn find_candidate_hit<'a>(
             {
                 continue;
             }
-            let underline_span = HitSpan {
+            let span = HitSpan {
                 row,
                 start_col: slice.char_start_col[pos],
                 end_col: slice.char_end_col[end - 1],
             };
-            let span_cols = if menu_only {
-                try_menu_hotzone_cols(slice, pos, end, entry)
-            } else {
-                Some((underline_span.start_col, underline_span.end_col))
-            };
-            if let Some((start_col, end_col)) = span_cols {
-                if start_col <= mouse_col && mouse_col < end_col {
-                    return Some(RowHit {
-                        entry,
-                        hit_span: HitSpan {
-                            row,
-                            start_col,
-                            end_col,
-                        },
-                        underline_span,
-                    });
-                }
+            if span.start_col <= mouse_col && mouse_col < span.end_col {
+                return Some(RowHit {
+                    entry,
+                    hit_span: span,
+                    underline_span: span,
+                });
             }
         }
     }
     None
-}
-
-fn match_row_slice<'a>(
-    slice: &RowSlice,
-    row: u16,
-    mouse_col: u16,
-    candidates: &'a [HoverEntry],
-) -> Option<RowHit<'a>> {
-    if slice.chars.is_empty() {
-        return None;
-    }
-    find_candidate_hit(slice, row, mouse_col, candidates, true)
-        .or_else(|| find_candidate_hit(slice, row, mouse_col, candidates, false))
 }
 
 fn format_empty_dict_bar(bar_cols: u16) -> String {

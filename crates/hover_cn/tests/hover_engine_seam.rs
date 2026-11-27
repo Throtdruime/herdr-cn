@@ -155,16 +155,16 @@ fn match_zone_strictly_isolates_host_and_each_agent_and_prefers_longest_phrase()
     frame.put_str(6, 2, "[Worktree]");
     frame.put_str(8, 2, "/compact");
 
-    // agy pane content:
+    // agy pane content (active Prompt Anchor):
     frame.put_str(3, 30, "Blocked");
-    frame.put_str(5, 30, "/compact");
+    frame.put_str(5, 30, "> /compact");
 
-    // claude pane content:
-    frame.put_str(5, 66, "/compact");
+    // claude pane content (active Prompt Anchor):
+    frame.put_str(5, 66, "❯ /compact");
 
     // unbound bash pane content:
     frame.put_str(3, 94, "Blocked");
-    frame.put_str(5, 94, "/compact");
+    frame.put_str(5, 94, "> /compact");
 
     // 1. Host zone matches Host Dictionary ("Blocked")
     let host_blocked = engine.evaluate_frame(&frame, 4, 2, 120);
@@ -288,10 +288,11 @@ zh = "压缩对话上下文"
     frame.put_str(2, 42, "Path: /model/config and ./plan and src/config and /compact.rs");
     frame.put_str(4, 42, "Docs: https://antigravity.google/plan http://127.0.0.1:8080/model");
     frame.put_str(6, 42, "let working_dir = idle_timeout; // /model-v2");
-    // Agent pane: standalone slash command after CJK wide characters (5 wide chars = 10 cols)
+    // Agent pane: prose and isolated box lines without Prompt Anchor must NOT trigger
     frame.put_str(8, 42, "提示词示例 /compact 保留重点");
-    // Agent pane: slash command adjacent to box borders
     frame.put_str(10, 42, "│/config│");
+    // Agent pane: active Prompt Anchor with trailing CJK args -> only `/compact` matches
+    frame.put_str(12, 42, "> /compact 保留重点");
 
     // Verify zero false positives across entire row 1 in Host zone
     for col in 0..40 {
@@ -332,32 +333,37 @@ zh = "压缩对话上下文"
         }
     }
 
-    // Verify row 8 standalone `/compact` after CJK wide chars:
-    // col 42 + 10 ("提示词示例") + 1 (' ') = col 53..61 is "/compact"
-    assert_eq!(engine.evaluate_frame(&frame, 52, 8, 120).matched_key, None);
-    for col in 53..61 {
-        let hit = engine.evaluate_frame(&frame, col, 8, 120);
+    // Verify row 8 prose and row 10 isolated box line do NOT trigger in Agent zone
+    for row in [8, 10] {
+        for col in 40..120 {
+            let out = engine.evaluate_frame(&frame, col, row, 120);
+            assert_eq!(
+                out.matched_key, None,
+                "unexpected prose/isolated Agent trigger at (row={row}, col={col}): {:?}",
+                out
+            );
+        }
+    }
+
+    // Verify row 12 active Prompt Anchor `> /compact 保留重点`:
+    // col 42 is '>', col 43 is ' ', col 44..52 is "/compact", col 52+ is " 保留重点"
+    assert_eq!(engine.evaluate_frame(&frame, 42, 12, 120).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&frame, 43, 12, 120).matched_key, None);
+    for col in 44..52 {
+        let hit = engine.evaluate_frame(&frame, col, 12, 120);
         assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
         assert_eq!(
             hit.hit_span,
             Some(hover_cn::HitSpan {
-                row: 8,
-                start_col: 53,
-                end_col: 61,
+                row: 12,
+                start_col: 44,
+                end_col: 52,
             })
         );
     }
-    // Non-menu row: trailing space & arguments after `/compact` must NOT extend hotzone
-    assert_eq!(engine.evaluate_frame(&frame, 61, 8, 120).matched_key, None);
-    assert_eq!(engine.evaluate_frame(&frame, 63, 8, 120).matched_key, None);
-
-    // Verify row 10 box-adjacent `│/config│`: col 42 is '│', col 43..50 is "/config", col 50 is '│'
-    assert_eq!(engine.evaluate_frame(&frame, 42, 10, 120).matched_key, None);
-    assert_eq!(
-        engine.evaluate_frame(&frame, 45, 10, 120).matched_key.as_deref(),
-        Some("/config")
-    );
-    assert_eq!(engine.evaluate_frame(&frame, 50, 10, 120).matched_key, None);
+    // Trailing space & arguments after `/compact` on prompt line must NOT extend hotzone
+    assert_eq!(engine.evaluate_frame(&frame, 52, 12, 120).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&frame, 54, 12, 120).matched_key, None);
 }
 
 #[test]
@@ -366,35 +372,32 @@ fn slash_completion_menu_row_activates_continuous_full_line_hotzone() {
     write_sample_dictionaries(&temp.path);
     let engine = HoverEngine::load_from_dir(&temp.path);
 
-    let mut frame = ScreenFrame::new(110, 20);
-    frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
-
-    // Row 5: Bordered completion menu row inside agy pane (cols 30..110):
-    // col 33 is '│', cols 34..93 is interior (command + alignment spaces + description), col 93 is '│'
-    frame.put_str(
+    // 1. Bordered completion menu row inside agy pane (cols 30..110):
+    // Row 4: Prompt Anchor; Row 5: col 33 is '│', cols 34..97 is interior, col 97 is '│'
+    let mut bordered_frame = ScreenFrame::new(110, 20);
+    bordered_frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+    bordered_frame.put_str(4, 33, "│ > /                                                           │");
+    bordered_frame.put_str(
         5,
         33,
-        "│ ❯ /compact        Compact conversation history and free space │",
+        "│ > /compact        Compact conversation history and free space │",
     );
 
-    // Row 8: Borderless completion menu row inside agy pane:
-    // col 34..92 has "/compact          Compact conversation history quickly"
-    frame.put_str(
-        8,
-        34,
-        "/compact          Compact conversation history quickly",
+    assert_eq!(
+        engine.evaluate_frame(&bordered_frame, 32, 5, 110).matched_key,
+        None
     );
-
-    // 1. Bordered menu row: continuous hit across left command, middle spaces, and full right description
-    assert_eq!(engine.evaluate_frame(&frame, 32, 5, 110).matched_key, None);
-    assert_eq!(engine.evaluate_frame(&frame, 33, 5, 110).matched_key, None); // left '│'
+    assert_eq!(
+        engine.evaluate_frame(&bordered_frame, 33, 5, 110).matched_key,
+        None
+    ); // left '│'
     let expected_bordered_span = Some(hover_cn::HitSpan {
         row: 5,
         start_col: 34,
         end_col: 97,
     });
     for col in 34..97 {
-        let hit = engine.evaluate_frame(&frame, col, 5, 110);
+        let hit = engine.evaluate_frame(&bordered_frame, col, 5, 110);
         assert_eq!(
             hit.matched_key.as_deref(),
             Some("/compact"),
@@ -402,18 +405,37 @@ fn slash_completion_menu_row_activates_continuous_full_line_hotzone() {
         );
         assert_eq!(hit.hit_span, expected_bordered_span);
     }
-    assert_eq!(engine.evaluate_frame(&frame, 97, 5, 110).matched_key, None); // right '│'
-    assert_eq!(engine.evaluate_frame(&frame, 99, 5, 110).matched_key, None);
+    assert_eq!(
+        engine.evaluate_frame(&bordered_frame, 97, 5, 110).matched_key,
+        None
+    ); // right '│'
+    assert_eq!(
+        engine.evaluate_frame(&bordered_frame, 99, 5, 110).matched_key,
+        None
+    );
 
-    // 2. Borderless menu row: continuous hit from '/compact' (col 34) through 'quickly' (col 88)
-    assert_eq!(engine.evaluate_frame(&frame, 33, 8, 110).matched_key, None);
+    // 2. Borderless completion menu row inside agy pane:
+    // Row 7: Prompt Anchor; Row 8: col 34..88 has "/compact          Compact conversation history quickly"
+    let mut borderless_frame = ScreenFrame::new(110, 20);
+    borderless_frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+    borderless_frame.put_str(7, 34, "> /");
+    borderless_frame.put_str(
+        8,
+        34,
+        "/compact          Compact conversation history quickly",
+    );
+
+    assert_eq!(
+        engine.evaluate_frame(&borderless_frame, 33, 8, 110).matched_key,
+        None
+    );
     let expected_borderless_span = Some(hover_cn::HitSpan {
         row: 8,
         start_col: 34,
         end_col: 88,
     });
     for col in 34..88 {
-        let hit = engine.evaluate_frame(&frame, col, 8, 110);
+        let hit = engine.evaluate_frame(&borderless_frame, col, 8, 110);
         assert_eq!(
             hit.matched_key.as_deref(),
             Some("/compact"),
@@ -421,7 +443,10 @@ fn slash_completion_menu_row_activates_continuous_full_line_hotzone() {
         );
         assert_eq!(hit.hit_span, expected_borderless_span);
     }
-    assert_eq!(engine.evaluate_frame(&frame, 88, 8, 110).matched_key, None);
+    assert_eq!(
+        engine.evaluate_frame(&borderless_frame, 88, 8, 110).matched_key,
+        None
+    );
 }
 
 #[test]
@@ -459,22 +484,23 @@ zh = "清空当前屏幕"
 
     let mut frame = ScreenFrame::new(100, 12);
     frame.add_zone(Rect::new(0, 0, 100, 11), MatchZone::agent("agy"));
-    frame.put_str(1, 2, "/add-dir");
-    frame.put_str(3, 2, "/exit");
-    frame.put_str(5, 2, "/clear");
+    frame.put_str(0, 2, "> /");
+    frame.put_str(1, 2, "  /add-dir   Add a directory to the workspace");
+    frame.put_str(2, 2, "  /exit      Exit the CLI");
+    frame.put_str(3, 2, "  /clear     Clear the screen");
 
     // 1. Optional segment omission: empty `detail` omits its separator; empty `detail` + `usage` omits both
     assert_eq!(
-        engine.evaluate_frame(&frame, 4, 3, 100).bar_text,
+        engine.evaluate_frame(&frame, 4, 2, 100).bar_text,
         "[/exit] ｜ 退出当前程序 ｜ /exit"
     );
     assert_eq!(
-        engine.evaluate_frame(&frame, 4, 5, 100).bar_text,
+        engine.evaluate_frame(&frame, 4, 3, 100).bar_text,
         "[/clear] ｜ 清空当前屏幕"
     );
     // When width cannot fit `[/exit] ｜ 退出当前程序 ｜ /exit` (32 cols), drop `usage` first -> 23 cols
     assert_eq!(
-        engine.evaluate_frame(&frame, 4, 3, 31).bar_text,
+        engine.evaluate_frame(&frame, 4, 2, 31).bar_text,
         "[/exit] ｜ 退出当前程序"
     );
 
@@ -578,26 +604,20 @@ zh = "管理工具权限"
     fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
     let engine = HoverEngine::load_from_dir(&temp.path);
 
-    let mut frame = ScreenFrame::new(100, 20);
-    // Base terminal pane running agy
-    frame.add_zone(Rect::new(20, 0, 80, 19), MatchZone::agent("agy"));
-    // Host modal popup drawn on top of the agy pane at cols 45..75, rows 4..10
-    frame.add_zone(Rect::new(45, 4, 30, 6), MatchZone::host());
-
-    // Menu row on row 2 (above modal) whose description mentions a longer slash command `/permissions`
-    frame.put_str(
+    // 1. Menu row whose description mentions a longer slash command `/permissions`
+    let mut menu_frame = ScreenFrame::new(100, 20);
+    menu_frame.add_zone(Rect::new(20, 0, 80, 19), MatchZone::agent("agy"));
+    menu_frame.put_str(1, 22, "│ > /                                             │");
+    menu_frame.put_str(
         2,
         22,
         "│ /plan        Plan carefully before /permissions │",
     );
-    // Modal row 6: Host option inside modal, and agy command to the left of modal
-    frame.put_str(6, 22, "/plan");
-    frame.put_str(6, 48, "[Reload Config]");
 
     // Even when hovering directly over `/permissions` inside `/plan`'s completion menu description,
     // the entire menu row (cols 23..72) must stably hit `/plan`!
     for col in 23..72 {
-        let hit = engine.evaluate_frame(&frame, col, 2, 100);
+        let hit = engine.evaluate_frame(&menu_frame, col, 2, 100);
         assert_eq!(
             hit.matched_key.as_deref(),
             Some("/plan"),
@@ -605,13 +625,27 @@ zh = "管理工具权限"
         );
     }
 
-    // Inside modal (col 52, row 6) matches Host Dictionary; outside modal (col 24, row 6) matches agy
+    // 2. Host modal popup drawn on top of the agy pane at cols 45..75, rows 4..10
+    let mut overlay_frame = ScreenFrame::new(100, 20);
+    overlay_frame.add_zone(Rect::new(20, 0, 80, 19), MatchZone::agent("agy"));
+    overlay_frame.add_zone(Rect::new(45, 4, 30, 6), MatchZone::host());
+    // Active Prompt Anchor to the left of modal, and Host option inside modal
+    overlay_frame.put_str(6, 22, "> /plan");
+    overlay_frame.put_str(6, 48, "[Reload Config]");
+
+    // Inside modal (col 52, row 6) matches Host Dictionary; outside modal (col 26, row 6) matches agy
     assert_eq!(
-        engine.evaluate_frame(&frame, 52, 6, 100).matched_key.as_deref(),
+        engine
+            .evaluate_frame(&overlay_frame, 52, 6, 100)
+            .matched_key
+            .as_deref(),
         Some("Reload Config")
     );
     assert_eq!(
-        engine.evaluate_frame(&frame, 24, 6, 100).matched_key.as_deref(),
+        engine
+            .evaluate_frame(&overlay_frame, 26, 6, 100)
+            .matched_key
+            .as_deref(),
         Some("/plan")
     );
 }
@@ -682,20 +716,19 @@ zh = "包含换行\n破坏单行"
         Some("Blocked")
     );
 
-    // 2. Prose mentioning `/clear` and `/exit` followed by `"to Exit the CLI"` is NOT a menu row:
-    // hovering `/clear` must hit `/clear` (not hijacked by `/exit`!), and `"to Exit the CLI"` hits None.
+    // 2. Prose mentioning `/clear` and `/exit` followed by `"to Exit the CLI"` is NOT a menu row
+    //    and MUST NOT trigger any Agent hover translation.
     frame.put_str(3, 27, "Try /clear or /exit to Exit the CLI");
-    assert_eq!(
-        engine.evaluate_frame(&frame, 33, 3, 100).matched_key.as_deref(),
-        Some("/clear")
-    );
-    assert_eq!(
-        engine.evaluate_frame(&frame, 43, 3, 100).matched_key.as_deref(),
-        Some("/exit")
-    );
-    assert_eq!(engine.evaluate_frame(&frame, 52, 3, 100).matched_key, None);
+    for col in 25..100 {
+        assert_eq!(
+            engine.evaluate_frame(&frame, col, 3, 100).matched_key,
+            None,
+            "prose row unexpectedly matched at col {col}"
+        );
+    }
 
     // 3. Menu row using `─` separator between command and description still activates full-row hotzone
+    frame.put_str(4, 27, "> /");
     frame.put_str(5, 27, "  /compact  ─  Compact conversation history");
     for col in 29..70 {
         assert_eq!(
@@ -705,21 +738,42 @@ zh = "包含换行\n破坏单行"
         );
     }
 
-    // 4. Cell-level population where `⚡` occupies 1 cell without continuation followed by ` /exit`
-    frame.set_cell(7, 27, '⚡', false);
-    frame.set_cell(7, 28, ' ', false);
+    // 4. Cell-level population where `>` occupies 1 cell without continuation followed by ` /exit`
+    let mut cell_frame = ScreenFrame::new(100, 12);
+    cell_frame.add_zone(Rect::new(25, 0, 75, 11), MatchZone::agent("AGY"));
+    cell_frame.set_cell(7, 27, '>', false);
+    cell_frame.set_cell(7, 28, ' ', false);
     for (offset, ch) in "/exit".chars().enumerate() {
-        frame.set_cell(7, 29 + offset as u16, ch, false);
+        cell_frame.set_cell(7, 29 + offset as u16, ch, false);
     }
     assert_eq!(
-        engine.evaluate_frame(&frame, 30, 7, 100).matched_key.as_deref(),
+        engine
+            .evaluate_frame(&cell_frame, 30, 7, 100)
+            .matched_key
+            .as_deref(),
         Some("/exit")
     );
 
     // 5. Invalid agent entries (`/model/config`, multiline `/badnl`) are rejected at load time
-    frame.put_str(9, 27, "/model/config /badnl");
+    let mut invalid_frame = ScreenFrame::new(100, 12);
+    invalid_frame.add_zone(Rect::new(25, 0, 75, 11), MatchZone::agent("AGY"));
+    invalid_frame.put_str(9, 27, "> /model/config");
     for col in 27..50 {
-        assert_eq!(engine.evaluate_frame(&frame, col, 9, 100).matched_key, None);
+        assert_eq!(
+            engine.evaluate_frame(&invalid_frame, col, 9, 100).matched_key,
+            None
+        );
+    }
+    let mut invalid_nl_frame = ScreenFrame::new(100, 12);
+    invalid_nl_frame.add_zone(Rect::new(25, 0, 75, 11), MatchZone::agent("AGY"));
+    invalid_nl_frame.put_str(9, 27, "> /badnl");
+    for col in 27..50 {
+        assert_eq!(
+            engine
+                .evaluate_frame(&invalid_nl_frame, col, 9, 100)
+                .matched_key,
+            None
+        );
     }
 }
 
@@ -774,7 +828,7 @@ fn hover_mode_cycles_four_states_persists_shields_disabled_zone_and_collapses_ba
     let mut frame = ScreenFrame::new(100, 12);
     frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
     frame.put_str(2, 2, "Blocked");
-    frame.put_str(4, 32, "/compact");
+    frame.put_str(4, 32, "> /compact");
 
     let mut engine = HoverEngine::new(config_path.clone(), dict_dir.clone());
 
@@ -898,7 +952,7 @@ fn remote_sync_supports_default_repo_and_custom_mirror_and_hot_reloads_immediate
     let mut frame = ScreenFrame::new(100, 12);
     frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
     frame.put_str(2, 2, "Blocked");
-    frame.put_str(4, 32, "/compact");
+    frame.put_str(4, 32, "> /compact");
 
     // 1. Start with empty local cache -> sync from default public repo base URL
     let mut engine = HoverEngine::new(config_path.clone(), dict_dir.clone());
@@ -1054,7 +1108,7 @@ fn remote_sync_failure_preserves_existing_local_cache_and_in_memory_dictionaries
     let mut frame = ScreenFrame::new(100, 12);
     frame.add_zone(Rect::new(30, 0, 70, 11), MatchZone::agent("agy"));
     frame.put_str(2, 2, "Blocked");
-    frame.put_str(4, 32, "/compact");
+    frame.put_str(4, 32, "> /compact");
 
     let mut engine = HoverEngine::new(config_path, dict_dir.clone());
     let base = hover_cn::DEFAULT_SYNC_BASE_URL;
@@ -1305,19 +1359,20 @@ fn committed_agy_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
         "agy.toml",
         "agy",
         &[
-            (0, "  /add-dir   Add a directory path to the active workspace."),
-            (1, "  /compact   Summarize the conversation so far into a checkpoint."),
-            (2, "  /effort    Set or inspect the active model's reasoning effort level."),
-            (3, "  /quit"),
+            (0, "> /"),
+            (1, "  /add-dir   Add a directory path to the active workspace."),
+            (2, "  /compact   Summarize the conversation so far into a checkpoint."),
+            (3, "  /effort    Set or inspect the active model's reasoning effort level."),
+            (4, "  /quit"),
             // User custom skill must NOT match
-            (4, "  /my-custom-skill   Custom user skill description"),
+            (5, "  /my-custom-skill   Custom user skill description"),
         ],
         &[
-            (0, 25, Some("/add-dir")),
-            (1, 30, Some("/compact")),
-            (2, 28, Some("/effort")),
-            (3, 4, Some("/quit")),
-            (4, 6, None),
+            (1, 25, Some("/add-dir")),
+            (2, 30, Some("/compact")),
+            (3, 28, Some("/effort")),
+            (4, 4, Some("/quit")),
+            (5, 6, None),
         ],
     );
 }
@@ -1328,21 +1383,22 @@ fn committed_claude_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
         "claude.toml",
         "claude",
         &[
-            (0, "  /add-dir   Add a working directory"),
-            (1, "  /compact   Free up context by summarizing the conversation so far"),
-            (2, "  /effort    Set the model's effort level"),
-            (3, "  /quit"),
+            (0, "❯ /"),
+            (1, "  /add-dir   Add a working directory"),
+            (2, "  /compact   Free up context by summarizing the conversation so far"),
+            (3, "  /effort    Set the model's effort level"),
+            (4, "  /quit"),
             // Removed commands and user custom skills must NOT match
-            (4, "  /my-custom-skill   Custom user skill description"),
-            (5, "  /vim               Removed command"),
+            (5, "  /my-custom-skill   Custom user skill description"),
+            (6, "  /vim               Removed command"),
         ],
         &[
-            (0, 25, Some("/add-dir")),
-            (1, 30, Some("/compact")),
-            (2, 28, Some("/effort")),
-            (3, 4, Some("/quit")),
-            (4, 6, None),
-            (5, 4, None),
+            (1, 25, Some("/add-dir")),
+            (2, 30, Some("/compact")),
+            (3, 28, Some("/effort")),
+            (4, 4, Some("/quit")),
+            (5, 6, None),
+            (6, 4, None),
         ],
     );
 }
@@ -1362,6 +1418,7 @@ fn committed_codex_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
             (5, "  /prompts:deploy        Custom user prompt"),
             (6, "  /my-custom-skill       Custom user skill description"),
             (7, "  /debug-m-drop          DO NOT USE"),
+            (9, "› /"),
         ],
         &[
             (0, 35, Some("/model")),
@@ -1390,24 +1447,17 @@ fn hover_underline_span_covers_only_exact_source_token_for_host_and_slash_menu_r
     frame.put_str(4, 2, "状态 [Blocked]");
 
     // Bordered slash completion menu row inside agy pane (cols 30..110):
-    // col 33: '│', col 34: ' ', col 35: '❯', col 36: ' ', col 37..45: "/compact"
+    // Row 4: Prompt Anchor; Row 5: col 33: '│', col 34: ' ', col 35: '>', col 36: ' ', col 37..45: "/compact"
+    frame.put_str(
+        4,
+        33,
+        "│ > /                                                           │",
+    );
     frame.put_str(
         5,
         33,
-        "│ ❯ /compact        Compact conversation history and free space │",
+        "│ > /compact        Compact conversation history and free space │",
     );
-
-    // Borderless slash completion menu row inside agy pane:
-    // col 34..42: "/compact"
-    frame.put_str(
-        8,
-        34,
-        "/compact          Compact conversation history quickly",
-    );
-
-    // Standalone (non-menu) slash command after CJK wide chars:
-    // col 34 + 10 ("提示词示例") + 1 (' ') = col 45..53: "/compact"
-    frame.put_str(10, 34, "提示词示例 /compact 保留重点");
 
     // 1. Host entry: underline_span covers only "New Worktree" (cols 3..15), excluding '[' and ']'
     let host_phrase = engine.evaluate_frame(&frame, 9, 2, 110);
@@ -1457,13 +1507,21 @@ fn hover_underline_span_covers_only_exact_source_token_for_host_and_slash_menu_r
     }
 
     // 3. Borderless slash menu row: full-row hit_span (34..88), underline_span is ONLY "/compact" (34..42)
+    let mut borderless_frame = ScreenFrame::new(110, 20);
+    borderless_frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+    borderless_frame.put_str(7, 34, "> /");
+    borderless_frame.put_str(
+        8,
+        34,
+        "/compact          Compact conversation history quickly",
+    );
     let expected_borderless_underline = Some(hover_cn::HitSpan {
         row: 8,
         start_col: 34,
         end_col: 42,
     });
     for col in 34..88 {
-        let hit = engine.evaluate_frame(&frame, col, 8, 110);
+        let hit = engine.evaluate_frame(&borderless_frame, col, 8, 110);
         assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
         assert_eq!(
             hit.hit_span,
@@ -1479,15 +1537,23 @@ fn hover_underline_span_covers_only_exact_source_token_for_host_and_slash_menu_r
         );
     }
 
-    // 4. Standalone slash command: underline_span == hit_span == cols 45..53
-    let standalone = engine.evaluate_frame(&frame, 48, 10, 110);
-    assert_eq!(standalone.matched_key.as_deref(), Some("/compact"));
+    // 4. Active Prompt Anchor input line: underline_span == hit_span == cols 36..44, prose row above does NOT match
+    let mut prompt_frame = ScreenFrame::new(110, 20);
+    prompt_frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+    prompt_frame.put_str(8, 34, "提示词示例 /compact 保留重点");
+    prompt_frame.put_str(10, 34, "> /compact 保留重点");
     assert_eq!(
-        standalone.underline_span,
+        engine.evaluate_frame(&prompt_frame, 48, 8, 110).underline_span,
+        None
+    );
+    let prompt_hit = engine.evaluate_frame(&prompt_frame, 38, 10, 110);
+    assert_eq!(prompt_hit.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        prompt_hit.underline_span,
         Some(hover_cn::HitSpan {
             row: 10,
-            start_col: 45,
-            end_col: 53,
+            start_col: 36,
+            end_col: 44,
         })
     );
 
@@ -2563,4 +2629,209 @@ zh = "压缩 OpenCode 会话"
         engine.evaluate_focused_menu(&unknown_no_prompt, 90),
         hover_cn::MenuSelection::None
     );
+}
+
+#[test]
+fn agent_pane_mouse_hover_unifies_to_active_prompt_and_open_menu_only() {
+    let engine = load_committed_dicts("agy.toml");
+
+    // 1. agy pane with chat history, historical command echo, code output, path text,
+    //    active Prompt Anchor (`> /compact`), and open completion menu below (built-in + Skill).
+    let mut agy_frame = ScreenFrame::new(110, 18);
+    agy_frame.add_focused_zone(Rect::new(20, 0, 90, 17), MatchZone::agent("agy"));
+    // Host sidebar word
+    agy_frame.put_str(1, 2, "Blocked");
+    // Chat transcript / AI response / historical echo / code output / path text inside agy pane
+    agy_frame.put_str(2, 22, "Assistant: run /compact or /clear to reset context");
+    agy_frame.put_str(3, 22, "> /help");
+    agy_frame.put_str(4, 22, "    let cmd = \"/model\"; // see src/compact/mod.rs");
+    agy_frame.put_str(5, 22, "  /compact   quoted menu line in transcript");
+    // Active Prompt Anchor and open completion menu below
+    agy_frame.put_str(8, 22, "> /compact");
+    agy_frame.put_str(9, 22, "────────────────────────────────────────────────────────");
+    agy_frame.put_str(10, 22, "> /compact    Summarize the conversation into a checkpoint");
+    agy_frame.put_str(11, 22, "  /clear      Clear conversation and start a new one");
+    agy_frame.put_str(12, 22, "  /my-skill   Custom user skill not in dictionary");
+
+    // 1a. Chat transcript, historical echo, code output, and quoted menu line MUST NOT trigger
+    for row in [2u16, 3, 4, 5] {
+        for col in 20..110 {
+            let out = engine.evaluate_frame(&agy_frame, col, row, 110);
+            assert_eq!(
+                out.matched_key, None,
+                "chat/transcript row {row} col {col} must not trigger hover: {out:?}"
+            );
+            assert_eq!(out.underline_span, None);
+        }
+    }
+
+    // 1b. Active Prompt Anchor (`> /compact` at row 8, cols 24..32):
+    //     Only `/compact` hits and is underlined; indicator `>` (col 22), space (23), trailing space (32+) miss.
+    assert_eq!(engine.evaluate_frame(&agy_frame, 22, 8, 110).matched_key, None);
+    assert_eq!(engine.evaluate_frame(&agy_frame, 23, 8, 110).matched_key, None);
+    for col in 24..32 {
+        let hit = engine.evaluate_frame(&agy_frame, col, 8, 110);
+        assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+        assert_eq!(
+            hit.underline_span,
+            Some(hover_cn::HitSpan {
+                row: 8,
+                start_col: 24,
+                end_col: 32,
+            })
+        );
+        assert_eq!(hit.hit_span, hit.underline_span);
+    }
+    assert_eq!(engine.evaluate_frame(&agy_frame, 32, 8, 110).matched_key, None);
+
+    // 1c. Open menu built-in rows (both selected row 10 and unselected row 11):
+    //     Continuous full-row hotzone from indicator column (col 22) through end of description,
+    //     while Hover Underline covers ONLY `/command`.
+    for col in 22..80 {
+        let hit = engine.evaluate_frame(&agy_frame, col, 10, 110);
+        assert_eq!(
+            hit.matched_key.as_deref(),
+            Some("/compact"),
+            "selected menu row hotzone broke at col {col}"
+        );
+        assert_eq!(
+            hit.underline_span,
+            Some(hover_cn::HitSpan {
+                row: 10,
+                start_col: 24,
+                end_col: 32,
+            })
+        );
+    }
+    assert_eq!(engine.evaluate_frame(&agy_frame, 80, 10, 110).matched_key, None);
+
+    // Unselected built-in row (`  /clear      Clear conversation and start a new one` at row 11):
+    // indicator column (cols 22..24), command (24..30), gap, and description (through col 74) all hit `/clear`.
+    for col in 22..74 {
+        let hit = engine.evaluate_frame(&agy_frame, col, 11, 110);
+        assert_eq!(
+            hit.matched_key.as_deref(),
+            Some("/clear"),
+            "unselected menu row hotzone broke at col {col}"
+        );
+        assert_eq!(
+            hit.underline_span,
+            Some(hover_cn::HitSpan {
+                row: 11,
+                start_col: 24,
+                end_col: 30,
+            })
+        );
+    }
+    assert_eq!(engine.evaluate_frame(&agy_frame, 74, 11, 110).matched_key, None);
+
+    // 1d. Open menu Skill row (`  /my-skill   Custom...` at row 12):
+    //     No dictionary hit and no Hover Underline; under HoverPriorityState falls back to selected /compact.
+    for col in 22..75 {
+        let out = engine.evaluate_frame(&agy_frame, col, 12, 110);
+        assert_eq!(out.matched_key, None);
+        assert_eq!(out.underline_span, None);
+    }
+    let mut priority = hover_cn::HoverPriorityState::new();
+    let _ = priority.evaluate(&engine, &agy_frame, Some((4, 1)), 110);
+    let fallback = priority.evaluate(&engine, &agy_frame, Some((26, 12)), 110);
+    assert_eq!(fallback.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(fallback.underline_span, None);
+
+    // 2. Closed menu with active Prompt Anchor having arguments (`> /model sonnet`):
+    //    `/model` on prompt row still triggers hover + underline; arguments `sonnet` and blank space miss;
+    //    Menu Selection Fallback stays None.
+    let mut closed_prompt_frame = ScreenFrame::new(100, 12);
+    closed_prompt_frame.add_focused_zone(Rect::new(0, 0, 100, 11), MatchZone::agent("agy"));
+    closed_prompt_frame.put_str(3, 2, "You can run /model anytime");
+    closed_prompt_frame.put_str(6, 2, "> /model sonnet");
+    assert_eq!(
+        engine.evaluate_focused_menu(&closed_prompt_frame, 100),
+        hover_cn::MenuSelection::None
+    );
+    assert_eq!(
+        engine.evaluate_frame(&closed_prompt_frame, 16, 3, 100).matched_key,
+        None
+    );
+    for col in 4..10 {
+        let hit = engine.evaluate_frame(&closed_prompt_frame, col, 6, 100);
+        assert_eq!(hit.matched_key.as_deref(), Some("/model"));
+        assert_eq!(
+            hit.underline_span,
+            Some(hover_cn::HitSpan {
+                row: 6,
+                start_col: 4,
+                end_col: 10,
+            })
+        );
+    }
+    for col in [2u16, 3, 10, 11, 14, 20] {
+        let out = engine.evaluate_frame(&closed_prompt_frame, col, 6, 100);
+        assert_eq!(out.matched_key, None, "arg/whitespace col {col} must not hit");
+        assert_eq!(out.underline_span, None);
+    }
+
+    // 3. Multi-pane split view: focused agy pane on left, unfocused visible codex pane on right.
+    //    Hovering unfocused codex pane's open menu or active prompt triggers codex translation + underline,
+    //    without affecting focused agy pane's Menu Selection Fallback.
+    let mut split = ScreenFrame::new(140, 16);
+    split.add_focused_zone(Rect::new(0, 0, 70, 15), MatchZone::agent("agy"));
+    split.add_zone(Rect::new(70, 0, 70, 15), MatchZone::agent("codex"));
+
+    // Focused agy pane (cols 0..70)
+    split.put_str(4, 2, "> /c");
+    split.put_str(5, 2, "────────────────────────────────────────");
+    split.put_str(6, 2, "> /clear      Clear conversation");
+    split.put_str(7, 2, "  /compact    Summarize conversation");
+
+    // Unfocused codex pane (cols 70..140): above-prompt menu + active prompt + chat prose
+    split.put_str(2, 72, "Transcript mentions /model in prose");
+    split.put_str(6, 72, "› /model      choose what model to use");
+    split.put_str(7, 72, "  /compact    summarize conversation");
+    split.put_str(9, 72, "› /compact");
+
+    // Focused menu fallback must strictly stay on focused agy pane's `/clear`
+    match engine.evaluate_focused_menu(&split, 140) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 6);
+            assert_eq!(command, "/clear");
+        }
+        other => panic!("expected focused agy /clear, got {other:?}"),
+    }
+
+    // Unfocused codex pane: prose at row 2 misses
+    assert_eq!(engine.evaluate_frame(&split, 94, 2, 140).matched_key, None);
+
+    // Unfocused codex pane: hovering open menu description on row 6 hits `/model` with underline on cols 74..80
+    let codex_menu_hit = engine.evaluate_frame(&split, 95, 6, 140);
+    assert_eq!(codex_menu_hit.matched_key.as_deref(), Some("/model"));
+    assert_eq!(
+        codex_menu_hit.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 6,
+            start_col: 74,
+            end_col: 80,
+        })
+    );
+
+    // Unfocused codex pane: hovering active prompt `/compact` on row 9 hits `/compact` with underline on cols 74..82
+    let codex_prompt_hit = engine.evaluate_frame(&split, 76, 9, 140);
+    assert_eq!(codex_prompt_hit.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        codex_prompt_hit.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 9,
+            start_col: 74,
+            end_col: 82,
+        })
+    );
+
+    // Focused menu fallback is still unaffected after hovering unfocused codex pane
+    match engine.evaluate_focused_menu(&split, 140) {
+        hover_cn::MenuSelection::Matched { row, command, .. } => {
+            assert_eq!(row, 6);
+            assert_eq!(command, "/clear");
+        }
+        other => panic!("expected focused agy /clear after unfocused hover, got {other:?}"),
+    }
 }

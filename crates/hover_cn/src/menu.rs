@@ -1,7 +1,7 @@
 use super::dict::{AgentTarget, HoverEntry, LoadedDictionaries};
 use super::{
-    FrameHoverOutput, MatchZone, Rect, RowSlice, ScreenFrame, find_menu_description_start,
-    format_hover_bar, has_valid_boundaries, is_vertical_border_char,
+    FrameHoverOutput, HitSpan, MatchZone, Rect, RowHit, RowSlice, ScreenFrame,
+    find_menu_description_start, format_hover_bar, has_valid_boundaries, is_vertical_border_char,
 };
 
 const MAX_GAP_LINES: usize = 3;
@@ -58,7 +58,6 @@ fn agent_slash_profile(agent: &AgentTarget) -> AgentSlashProfile {
     }
 }
 
-#[allow(dead_code)] // Consumed by unified agent mouse-hover integration
 #[derive(Debug, Clone)]
 pub(crate) struct PromptAnchor {
     pub(crate) row: u16,
@@ -66,7 +65,6 @@ pub(crate) struct PromptAnchor {
     pub(crate) command: Option<String>,
 }
 
-#[allow(dead_code)] // Span fields consumed by unified agent mouse-hover integration
 pub(crate) struct MenuRow<'a> {
     pub(crate) row: u16,
     left_box_col: Option<u16>,
@@ -80,7 +78,6 @@ pub(crate) struct MenuRow<'a> {
     pub(crate) entry: Option<&'a HoverEntry>,
 }
 
-#[allow(dead_code)] // `prompt_row` consumed by unified agent mouse-hover integration
 pub(crate) struct SlashRegion<'a> {
     pub(crate) prompt_row: Option<PromptAnchor>,
     pub(crate) menu_rows: Vec<MenuRow<'a>>,
@@ -344,6 +341,14 @@ fn is_valid_menu_block(block: &[MenuRow<'_>]) -> bool {
     }
 }
 
+fn align_menu_block_hit_start(block: &mut [MenuRow<'_>]) {
+    if let Some(min_start) = block.iter().map(|r| r.hit_start_col).min() {
+        for row in block {
+            row.hit_start_col = row.hit_start_col.min(min_start);
+        }
+    }
+}
+
 fn scan_below<'a>(
     rows: &[(u16, RowSlice)],
     indicators: &[char],
@@ -404,6 +409,7 @@ fn scan_below<'a>(
                         has_args: false,
                     }) = parse_prompt_line(check_slice, check_row, indicators)
                     {
+                        align_menu_block_hit_start(&mut block);
                         let selected_index = find_unique_indicator(&block);
                         return SlashRegion {
                             prompt_row: Some(anchor),
@@ -507,6 +513,7 @@ fn scan_above<'a>(
             return SlashRegion::prompt_only(anchor);
         }
 
+        align_menu_block_hit_start(&mut block);
         let selected_index = find_unique_indicator(&block);
         return SlashRegion {
             prompt_row: Some(anchor),
@@ -608,4 +615,60 @@ pub(crate) fn detect_focused_menu_selection(
             command: selected.command.clone(),
         },
     }
+}
+
+pub(crate) fn evaluate_pane_hover<'a>(
+    frame: &ScreenFrame,
+    zone_idx: usize,
+    rect: Rect,
+    agent: &AgentTarget,
+    entries: &'a [HoverEntry],
+    mouse_col: u16,
+    mouse_row: u16,
+) -> Option<RowHit<'a>> {
+    let region = detect_pane_slash_region(frame, zone_idx, rect, agent, entries);
+
+    if let Some(menu_row) = region.menu_rows.iter().find(|r| {
+        r.row == mouse_row && r.hit_start_col <= mouse_col && mouse_col < r.hit_end_col
+    }) {
+        let entry = menu_row.entry?;
+        return Some(RowHit {
+            entry,
+            hit_span: HitSpan {
+                row: menu_row.row,
+                start_col: menu_row.hit_start_col,
+                end_col: menu_row.hit_end_col,
+            },
+            underline_span: HitSpan {
+                row: menu_row.row,
+                start_col: menu_row.cmd_start_col,
+                end_col: menu_row.cmd_end_col,
+            },
+        });
+    }
+
+    if let Some(anchor) = region.prompt_row {
+        if anchor.row == mouse_row {
+            if let (Some((start_col, end_col)), Some(command)) =
+                (anchor.cmd_span, anchor.command.as_deref())
+            {
+                if start_col <= mouse_col && mouse_col < end_col {
+                    if let Some(entry) = entries.iter().find(|e| e.en == command) {
+                        let span = HitSpan {
+                            row: anchor.row,
+                            start_col,
+                            end_col,
+                        };
+                        return Some(RowHit {
+                            entry,
+                            hit_span: span,
+                            underline_span: span,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    None
 }
