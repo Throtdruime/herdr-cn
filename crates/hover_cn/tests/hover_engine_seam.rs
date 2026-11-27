@@ -2852,3 +2852,21 @@ fn unselected_menu_below_typed_prompt_with_offset_command_column_still_pairs() {
         Some(hover_cn::HitSpan { row: 2, start_col: 2, end_col: 10 })
     );
 }
+
+#[test]
+fn prompt_anchor_hover_survives_menu_rows_cleared_by_patch() {
+    let engine = load_committed_dicts("agy.toml");
+    let mut frame = ScreenFrame::new(60, 4);
+    frame.add_focused_zone(Rect::new(0, 0, 60, 4), MatchZone::agent("agy"));
+    frame.put_str(0, 0, "  chat prose mentioning /compact in history");
+    frame.put_str(1, 0, "  > /compact");
+    // Menu row gone: only a stale single menu-looking row remains below the prompt.
+    frame.put_str(2, 0, "  plain updated line without command  ");
+    frame.put_str(3, 0, "  /help       Show available commands");
+    let hit = engine.evaluate_frame(&frame, 6, 1, 100);
+    assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        hit.underline_span,
+        Some(hover_cn::HitSpan { row: 1, start_col: 4, end_col: 12 })
+    );
+}

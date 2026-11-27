@@ -432,11 +432,16 @@ fn scan_below<'a>(
             // Unpaired candidate block at the bottom of the pane: immediately declare no open
             // menu rather than scanning upward into historical chat/transcript rows. Preserve
             // any active slash prompt found in the block (e.g. `> /model sonnet`) for mouse hover.
-            for idx in (top..=i).rev() {
+            // Preserve the pane's active input line (the bottom-most prompt above the block) so
+            // mouse hover keeps working on `/command` typed there even when no menu pairs with it.
+            for idx in (0..=i).rev() {
                 let (r, ref s) = rows[idx];
-                if let Some(PromptLine::Slash { anchor, .. }) = parse_prompt_line(s, r, indicators)
-                {
-                    return SlashRegion::prompt_only(anchor);
+                match parse_prompt_line(s, r, indicators) {
+                    Some(PromptLine::Slash { anchor, .. }) => {
+                        return SlashRegion::prompt_only(anchor)
+                    }
+                    Some(PromptLine::NonSlash) => return SlashRegion::empty(),
+                    None => {}
                 }
             }
             return SlashRegion::empty();
