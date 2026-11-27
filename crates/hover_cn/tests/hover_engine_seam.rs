@@ -1346,3 +1346,32 @@ fn committed_claude_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
         ],
     );
 }
+
+#[test]
+fn committed_codex_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
+    assert_committed_agent_slash_menu(
+        "codex.toml",
+        "codex",
+        &[
+            (0, "  /model                 choose what model and reasoning effort to use"),
+            (1, "  /compact               summarize conversation to prevent hitting the context limit"),
+            (2, "  /permissions           choose what Codex is allowed to do"),
+            (3, "  /setup-default-sandbox set up elevated agent sandbox"),
+            (4, "  /quit"),
+            // Custom prompts, user skills, and internal debug commands must NOT match
+            (5, "  /prompts:deploy        Custom user prompt"),
+            (6, "  /my-custom-skill       Custom user skill description"),
+            (7, "  /debug-m-drop          DO NOT USE"),
+        ],
+        &[
+            (0, 35, Some("/model")),
+            (1, 40, Some("/compact")),
+            (2, 35, Some("/permissions")),
+            (3, 35, Some("/setup-default-sandbox")),
+            (4, 4, Some("/quit")),
+            (5, 6, None),
+            (6, 6, None),
+            (7, 6, None),
+        ],
+    );
+}

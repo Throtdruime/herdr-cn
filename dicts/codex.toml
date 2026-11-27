@@ -1,0 +1,491 @@
+[meta]
+kind = "agent"
+target = "codex"
+en_doc_url = "https://github.com/openai/codex/blob/main/codex-rs/tui/src/slash_command.rs"
+zh_doc_url = "https://learn.chatgpt.com/zh-Hans/docs"
+verified_at = "2026-11-27"
+
+# ==============================================================================
+# 1. 核心会话与上下文管理（Session & Context）
+# ==============================================================================
+
+[[entries]]
+en = "/new"
+en_desc_prefix = "start a new chat during a conversation"
+zh = "开启全新对话会话"
+detail = "结束当前上下文并开启全新对话，支持直接附带首条提示词"
+usage = "/new [提示词]"
+
+[[entries]]
+en = "/clear"
+en_desc_prefix = "clear the terminal and start a new chat"
+zh = "清屏并开启新对话"
+detail = "清空当前终端屏幕并重置上下文，开启全新的 Codex 对话"
+usage = "/clear [提示词]"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "summarize conversation to prevent"
+zh = "压缩对话上下文"
+detail = "总结早期对话内容以释放上下文空间，避免触及模型上下文上限"
+usage = "/compact"
+
+[[entries]]
+en = "/recap"
+en_desc_prefix = "summarize the current conversation now"
+zh = "立即总结当前对话"
+detail = "按需生成当前对话进展回顾，帮助你快速理清当前上下文"
+usage = "/recap"
+
+[[entries]]
+en = "/resume"
+en_desc_prefix = "resume a saved chat"
+zh = "恢复历史对话会话"
+detail = "打开历史会话列表或按标识续接已保存的 Codex 对话记录"
+usage = "/resume [会话]"
+
+[[entries]]
+en = "/fork"
+en_desc_prefix = "fork the current chat"
+zh = "分叉当前对话会话"
+detail = "基于当前对话节点分叉出独立新会话继续探索，不影响原对话"
+usage = "/fork [提示词]"
+
+[[entries]]
+en = "/rename"
+en_desc_prefix = "rename the current thread"
+zh = "重命名当前对话"
+detail = "为当前会话线程设置自定义标题，方便后续列表检索与恢复"
+usage = "/rename [名称]"
+
+[[entries]]
+en = "/archive"
+en_desc_prefix = "archive this session"
+zh = "归档当前对话会话"
+detail = "将当前已完成或暂不需要的会话移入归档，保持会话列表整洁"
+usage = "/archive"
+
+[[entries]]
+en = "/delete"
+en_desc_prefix = "permanently delete this session"
+zh = "永久删除当前会话"
+detail = "彻底删除当前对话记录且不可恢复，操作前请确认不再需要"
+usage = "/delete"
+
+[[entries]]
+en = "/worktree"
+en_desc_prefix = "start or continue a conversation in a new worktree"
+zh = "在 Worktree 中对话"
+detail = "新建独立 Git Worktree 工作目录并在其中开启或续接当前会话"
+usage = "/worktree"
+
+[[entries]]
+en = "/side"
+en_desc_prefix = "start a side conversation"
+zh = "开启旁路附带对话"
+detail = "不打断主线程任务直接开启旁路对话，用于临时追问或查证"
+usage = "/side [问题]"
+
+[[entries]]
+en = "/copy"
+en_desc_prefix = "copy the last response or part of it"
+zh = "复制最近助手回复"
+detail = "将 Codex 最近一条完整回复或其中选定片段复制到系统剪贴板"
+usage = "/copy"
+
+[[entries]]
+en = "/export"
+en_desc_prefix = "export the conversation as markdown"
+zh = "导出对话为 Markdown"
+detail = "将当前完整对话内容导出为 Markdown 文件，便于归档或分享"
+usage = "/export [路径]"
+
+[[entries]]
+en = "/exit"
+en_desc_prefix = "exit Codex"
+zh = "退出 Codex 程序"
+usage = "/exit（同 /quit）"
+
+# ==============================================================================
+# 2. 模型、推理与交互模式（Model, Modes & Voice）
+# ==============================================================================
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "choose what model and reasoning effort"
+zh = "切换模型与推理强度"
+detail = "选择当前会话使用的 AI 模型，并同步调整模型推理强度级别"
+usage = "/model [模型]"
+
+[[entries]]
+en = "/plan"
+en_desc_prefix = "switch to Plan mode"
+zh = "切换至计划模式"
+detail = "进入计划模式先梳理形成实施计划，确认后再动手改代码"
+usage = "/plan [任务描述]"
+
+[[entries]]
+en = "/goal"
+en_desc_prefix = "set or view the goal for a long-running"
+zh = "设定长任务持续目标"
+detail = "为长周期任务设置或查看验收目标，引导 Codex 持续自主推进"
+usage = "/goal [目标]"
+
+[[entries]]
+en = "/voice"
+en_desc_prefix = "start or stop voice"
+zh = "开关语音交互模式"
+detail = "启停语音交互，可用 /voice settings 选择语音音色"
+usage = "/voice [settings]"
+
+[[entries]]
+en = "/daybreak"
+en_desc_prefix = "turn Daybreak on or off"
+zh = "开关 Daybreak 模式"
+detail = "开启或关闭面向网络安全授权用户的 Daybreak 专项能力套件"
+usage = "/daybreak"
+
+[[entries]]
+en = "/presets"
+en_desc_prefix = "run or save reusable prompts"
+zh = "管理可复用提示预设"
+detail = "保存或快速调用常用的可复用提示词与斜杠命令组合模板"
+usage = "/presets"
+
+# ==============================================================================
+# 3. 代码审查、Git 与工作区（Review, Git & Workspace）
+# ==============================================================================
+
+[[entries]]
+en = "/review"
+en_desc_prefix = "review my current changes"
+zh = "审查当前代码变更"
+detail = "检查未提交改动或分支 Diff，定位潜在缺陷、边界问题与风险"
+usage = "/review [指令]"
+
+[[entries]]
+en = "/diff"
+en_desc_prefix = "show git diff"
+zh = "查看 Git 变更 Diff"
+detail = "展示当前仓库的 Git Diff 变更，同时包含尚未跟踪的新增文件"
+usage = "/diff"
+
+[[entries]]
+en = "/init"
+en_desc_prefix = "create an AGENTS.md file"
+zh = "初始化 AGENTS.md"
+detail = "在项目目录生成 AGENTS.md 指南文件，为 Codex 提供仓库约定"
+usage = "/init"
+
+[[entries]]
+en = "/mention"
+en_desc_prefix = "mention a file"
+zh = "引用指定项目文件"
+detail = "在输入框中快速检索并引用项目文件，将其路径加入当前上下文"
+usage = "/mention"
+
+[[entries]]
+en = "/cd"
+en_desc_prefix = "change the current working directory"
+zh = "切换当前工作目录"
+detail = "变更当前 Codex 会话所在的工作目录路径，便于跨目录协作"
+usage = "/cd <路径>"
+
+[[entries]]
+en = "/pwd"
+en_desc_prefix = "show the current working directory"
+zh = "显示当前工作目录"
+usage = "/pwd（同 /cwd）"
+
+[[entries]]
+en = "/ide"
+en_desc_prefix = "include current selection, open files"
+zh = "引入 IDE 上下文"
+detail = "同步引入当前 IDE 中的选中代码、已打开文件等编辑器上下文"
+usage = "/ide [选项]"
+
+[[entries]]
+en = "/app"
+en_desc_prefix = "continue this session in the Desktop app"
+zh = "转到桌面应用继续"
+detail = "将当前会话移交至 Codex 桌面端继续（限 macOS/Win）"
+usage = "/app"
+
+# ==============================================================================
+# 4. 权限、安全与沙箱（Permissions & Sandbox）
+# ==============================================================================
+
+[[entries]]
+en = "/permissions"
+en_desc_prefix = "choose what Codex is allowed to do"
+zh = "配置 Codex 操作权限"
+detail = "设置 Codex 在文件读写、命令执行与网络访问上的审批策略"
+usage = "/permissions [模式]"
+
+[[entries]]
+en = "/approve"
+en_desc_prefix = "approve one retry of a recent"
+zh = "批准单次重试操作"
+detail = "对最近一次被自动审查拦截的操作放行，允许其单次重试执行"
+usage = "/approve"
+
+[[entries]]
+en = "/setup-default-sandbox"
+en_desc_prefix = "set up elevated agent sandbox"
+zh = "配置高权限隔离沙箱"
+detail = "初始化提权 Agent 沙箱环境，降低降级运行时的安全风险"
+usage = "/setup-default-sandbox"
+
+[[entries]]
+en = "/experimental"
+en_desc_prefix = "toggle experimental features"
+zh = "开关实验性功能项"
+detail = "打开实验功能列表，按需开关尚在预览阶段的 Codex 新特性"
+usage = "/experimental"
+
+# ==============================================================================
+# 5. 扩展、记忆与子代理（Skills, Memory, MCP & Subagents）
+# ==============================================================================
+
+[[entries]]
+en = "/skills"
+en_desc_prefix = "use skills to improve how Codex"
+zh = "查看并启用 Skill"
+detail = "浏览并启用内置或自定义 Skill，提升特定任务的执行效果"
+usage = "/skills"
+
+[[entries]]
+en = "/hooks"
+en_desc_prefix = "view and manage lifecycle hooks"
+zh = "管理生命周期 Hook"
+detail = "查看并配置 Codex 执行前后的生命周期钩子脚本与触发规则"
+usage = "/hooks"
+
+[[entries]]
+en = "/memories"
+en_desc_prefix = "configure memory use and generation"
+zh = "配置会话记忆策略"
+detail = "管理 Codex 跨会话长期记忆的读取使用与自动沉淀生成设置"
+usage = "/memories"
+
+[[entries]]
+en = "/mcp"
+en_desc_prefix = "list MCP tools;"
+zh = "管理 MCP 工具与登录"
+detail = "列出已连接的 MCP 工具，支持查看详情或登录指定 MCP 服务"
+usage = "/mcp [verbose|login]"
+
+[[entries]]
+en = "/apps"
+en_desc_prefix = "manage apps"
+zh = "管理已接入的应用"
+detail = "查看并管理连接到 Codex 的外部应用与连接器集成状态"
+usage = "/apps"
+
+[[entries]]
+en = "/plugins"
+en_desc_prefix = "browse plugins"
+zh = "浏览与管理插件"
+detail = "打开插件列表，浏览并管理可扩展 Codex 功能的第三方插件"
+usage = "/plugins"
+
+[[entries]]
+en = "/agents"
+en_desc_prefix = "open the agent command center"
+zh = "打开 Agent 控制中心"
+detail = "打开多 Agent 指挥中心，集中查看、调度与监控各 Agent"
+usage = "/agents"
+
+[[entries]]
+en = "/subagents"
+en_desc_prefix = "switch between this session's subagents"
+zh = "切换会话子 Agent"
+detail = "在当前会话派生的多个子 Agent 之间切换视图并查看各自进展"
+usage = "/subagents"
+
+[[entries]]
+en = "/import"
+en_desc_prefix = "import setup, this project"
+zh = "从 Claude Code 迁移"
+detail = "导入 Claude Code 的全局配置、当前项目设置与近期对话"
+usage = "/import"
+
+# ==============================================================================
+# 6. 界面外观、状态与诊断（UI, Status & Diagnostics）
+# ==============================================================================
+
+[[entries]]
+en = "/config"
+en_desc_prefix = "configure Codex preferences"
+zh = "打开 Codex 偏好设置"
+detail = "打开交互式配置面板，查看或修改 Codex 的各项运行偏好"
+usage = "/config"
+
+[[entries]]
+en = "/status"
+en_desc_prefix = "show current session configuration"
+zh = "查看会话状态与 Token"
+detail = "展示当前会话模型、权限配置以及已消耗的上下文 Token 用量"
+usage = "/status"
+
+[[entries]]
+en = "/usage"
+en_desc_prefix = "view account usage or use"
+zh = "查看账户用量与限额"
+detail = "查看当前账户额度消耗情况，或触发可用的用量限额重置机会"
+usage = "/usage [选项]"
+
+[[entries]]
+en = "/warnings"
+en_desc_prefix = "view retained warnings"
+zh = "查看保留警告与诊断"
+detail = "查看运行期间保留的系统警告信息与详细诊断日志，辅助排错"
+usage = "/warnings"
+
+[[entries]]
+en = "/debug-config"
+en_desc_prefix = "show config layers and requirement"
+zh = "排查生效配置层级"
+detail = "展示各层配置文件的合并顺序与来源，用于调试配置覆盖"
+usage = "/debug-config"
+
+[[entries]]
+en = "/keymap"
+en_desc_prefix = "remap TUI shortcuts"
+zh = "自定义 TUI 快捷键"
+detail = "重新映射 Codex 终端界面的快捷键绑定，贴合个人习惯"
+usage = "/keymap [选项]"
+
+[[entries]]
+en = "/vim"
+en_desc_prefix = "toggle Vim mode for the composer"
+zh = "开关输入框 Vim 模式"
+detail = "为底部提示词输入框开启或关闭 Vim 键位编辑模式"
+usage = "/vim"
+
+[[entries]]
+en = "/theme"
+en_desc_prefix = "choose a syntax highlighting theme"
+zh = "切换语法高亮配色"
+detail = "选择终端代码块的语法高亮主题，适配深色或浅色终端背景"
+usage = "/theme"
+
+[[entries]]
+en = "/title"
+en_desc_prefix = "configure which items appear in the terminal title"
+zh = "配置终端窗口标题"
+detail = "自定义要在终端标签页或窗口标题栏中动态显示的会话信息项"
+usage = "/title [选项]"
+
+[[entries]]
+en = "/statusline"
+en_desc_prefix = "configure which items appear in the status line"
+zh = "配置底部状态栏字段"
+detail = "自定义 Codex 界面底部状态栏要展示的指标与信息条目"
+usage = "/statusline [选项]"
+
+[[entries]]
+en = "/raw"
+en_desc_prefix = "toggle raw scrollback mode"
+zh = "开关原始滚动复制模式"
+detail = "切换原始滚动缓冲模式，便于用终端原生鼠标框选复制输出内容"
+usage = "/raw [选项]"
+
+[[entries]]
+en = "/tui"
+en_desc_prefix = "choose the TUI mode for the next launch"
+zh = "切换 TUI 启动模式"
+detail = "设置下次启动 Codex 时采用的终端界面渲染模式"
+usage = "/tui"
+
+[[entries]]
+en = "/pets"
+en_desc_prefix = "choose or hide the terminal pet"
+zh = "选择或隐藏终端宠物"
+detail = "切换 Codex 终端界面中展示的趣味互动宠物形象，或将其隐藏"
+usage = "/pets（同 /pet）"
+
+[[entries]]
+en = "/daemon"
+en_desc_prefix = "Manage the local background server"
+zh = "管理本地后台服务"
+detail = "查看或控制 Codex 本地后台常驻服务进程的运行状态"
+usage = "/daemon"
+
+[[entries]]
+en = "/rc"
+en_desc_prefix = "manage remote control for the local"
+zh = "管理后台服务远程控制"
+detail = "配置或启停本地后台服务的远程控制接入，便于跨设备操作"
+usage = "/rc（同 /remote）"
+
+[[entries]]
+en = "/ps"
+en_desc_prefix = "list background terminals"
+zh = "列出后台终端进程"
+detail = "查看当前会话中正在后台运行的全部终端命令与进程列表"
+usage = "/ps"
+
+[[entries]]
+en = "/stop"
+en_desc_prefix = "stop all background terminals"
+zh = "停止全部后台终端"
+detail = "一键终止当前会话启动的所有后台终端任务，释放系统资源"
+usage = "/stop（同 /clean）"
+
+[[entries]]
+en = "/feedback"
+en_desc_prefix = "send logs to maintainers"
+zh = "提交日志或导出诊断包"
+detail = "向维护团队发送运行日志反馈问题，或导出诊断日志 ZIP 包"
+usage = "/feedback"
+
+[[entries]]
+en = "/logout"
+en_desc_prefix = "log out of Codex"
+zh = "退出当前 Codex 账号"
+usage = "/logout"
+
+# ==============================================================================
+# 7. 官方内置命令别名（Official Built-in Aliases）
+# ==============================================================================
+
+[[entries]]
+en = "/quit"
+en_desc_prefix = "exit Codex"
+zh = "退出 Codex 程序"
+usage = "/quit（同 /exit）"
+
+[[entries]]
+en = "/btw"
+en_desc_prefix = "start a side conversation"
+zh = "开启旁路附带对话"
+detail = "/side 的官方别名，在不打断主线程任务的前提下开启旁路追问"
+usage = "/btw（同 /side）"
+
+[[entries]]
+en = "/remote"
+en_desc_prefix = "manage remote control for the local"
+zh = "管理后台服务远程控制"
+detail = "/rc 的官方别名，配置或启停本地后台服务的远程控制接入"
+usage = "/remote（同 /rc）"
+
+[[entries]]
+en = "/cwd"
+en_desc_prefix = "show the current working directory"
+zh = "显示当前工作目录"
+usage = "/cwd（同 /pwd）"
+
+[[entries]]
+en = "/pet"
+en_desc_prefix = "choose or hide the terminal pet"
+zh = "选择或隐藏终端宠物"
+detail = "/pets 的官方别名，切换或隐藏终端界面中的趣味互动宠物形象"
+usage = "/pet（同 /pets）"
+
+[[entries]]
+en = "/clean"
+en_desc_prefix = "stop all background terminals"
+zh = "停止全部后台终端"
+detail = "/stop 的官方别名，一键终止当前会话中的所有后台终端进程"
+usage = "/clean（同 /stop）"
