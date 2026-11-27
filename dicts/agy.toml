@@ -273,6 +273,12 @@ detail = "打开插件管理器，或直接执行安装、卸载、启停与列�
 usage = "/plugin [子命令]"
 
 [[entries]]
+en = "/projects"
+zh = "管理本地与远程项目"
+detail = "打开项目管理面板，浏览、切换、创建或编辑本地与远程项目"
+usage = "/projects"
+
+[[entries]]
 en = "/schedule"
 en_desc_prefix = "Set a one-shot timer"
 zh = "设置定时或周期任务"
@@ -338,6 +344,12 @@ en_desc_prefix = "Open the Status Bar"
 zh = "自定义底部状态栏"
 detail = "打开状态栏自定义面板，调整终端底部展示的信息字段"
 usage = "/statusline"
+
+[[entries]]
+en = "/thinking"
+zh = "开关思考过程实时展示"
+detail = "控制是否在对话中实时展开模型完整思考过程并持久化配置"
+usage = "/thinking [on|off]"
 
 [[entries]]
 en = "/title"
