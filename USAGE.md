@@ -42,16 +42,24 @@ herdr --version
 
 ---
 
-## 2. 运行期快捷键与开关控制
+## 2. 运行期交互、快捷键与开关控制
 
-在 `herdr` TUI 中，使用 `herdr` 前缀键（默认 `prefix`）触发以下专属快捷键：
+### 悬停下划线与斜杠菜单上下键联动
+
+- **原词下划线（Hover Underline）**：鼠标悬停命中 `herdr` 宿主界面元素或斜杠命令补全菜单行时，对应英文原词下方会显示标准单直线下划线（颜色自动继承原词文字色）；斜杠菜单整行均可触发悬停，但下划线仅画在 `/command` 原词下方。
+- **斜杠菜单键盘联动（Menu Selection Fallback）**：在当前聚焦的代理（`agy` / `claude` / `codex`）面板中输入 `/` 打开补全菜单后，底栏默认显示当前选中（第一项）内置斜杠命令的中文释义，按上下键或输入过滤字符时实时更新；若选中项为 Skill 或自定义命令（不在词典中），底栏保持空闲不显示（键盘选中不叠加下划线）。
+- **鼠标与键盘优先级**：以**最新状态变化**为准自动切换——移动鼠标命中词条时立即切为鼠标译文并画下划线；鼠标移到空白处或 Skill 行时自动回退显示当前选中的内置斜杠命令；键盘改变菜单选中项时立即切为菜单结果并撤掉旧下划线（切到 Skill 时清空底栏，直到再次移动鼠标）。
+
+### 快捷键控制
+
+在 `herdr` TUI 中，先按 `herdr` 前缀键（默认 `Ctrl + b` 松开）再按以下按键：
 
 | 快捷键（默认） | 动作 | 说明 |
 | :--- | :--- | :--- |
-| `prefix + t` | 切换 **Hover Mode** | 按「宿主+代理 → 仅宿主 → 仅代理 → 全关」四态循环切换，自动持久化；**全关时底栏高度归零，归还全部终端行数** |
+| `prefix + t` | 切换 **Hover Mode** | 按「宿主+代理 → 仅宿主 → 仅代理 → 全关」四态循环切换，自动持久化；**全关时底栏高度归零，归还全部终端行数**；关闭代理翻译时同步关闭斜杠菜单键盘联动 |
 | `prefix + S` | 热同步并重载词典 | 免鉴权从公开仓库（或自定义镜像前缀）拉取最新词典并立即热重载到内存 |
 
-> 提示：若开启了至少一路开关，鼠标未命中词条时底栏保持 1 行并低调展示当前模式，避免终端高度频繁抖动；首次未同步词典时底栏会给出同步指引。
+> 提示：若开启了至少一路开关，未命中词条时底栏保持 1 行并低调展示当前模式，避免终端高度频繁抖动；首次未同步词典时底栏会给出同步指引。
 
 ---
 
@@ -118,7 +126,87 @@ sync_key = "S"
 
 ---
 
-## 6. 维护与本地验证命令
+## 6. 本地编译（Linux x64）
+
+除了使用 GitHub Actions 云端出包外，你也可以在本机直接拉取上游源码注入并编译（步骤与 `.github/workflows/build.yml` 完全一致）。
+
+### 前置依赖
+
+- **Rust**：`1.96.1`（若需编译静态单文件，还需安装目标：`rustup target add x86_64-unknown-linux-musl`）
+- **Zig**：`0.16.0`（用于编译 `herdr` 依赖的 `libghostty-vt`）
+- **Python 3**、`git`、`cmake`、`ninja-build`（编译静态 musl 版本另需 `musl-tools`）
+
+```bash
+# Ubuntu / Debian 安装系统构建依赖示例
+sudo apt-get update && sudo apt-get install -y cmake ninja-build musl-tools
+```
+
+### 编译与安装步骤
+
+在 `herdr-cn` 仓库根目录执行：
+
+```bash
+# 1. 拉取上游 herdr 指定版本源码快照
+git clone --depth 1 --branch v0.9.5 https://github.com/herdrdev/herdr.git /tmp/upstream-herdr
+
+# 2. 执行严格零 Drift 校验并注入悬停模块（cn-rev 可按需修改）
+python3 scripts/inject_upstream.py \
+  --upstream-dir /tmp/upstream-herdr \
+  --dicts-dir dicts \
+  --cn-rev local
+
+# 3. （可选）运行注入后的客户端壳层集成测试
+(
+  cd /tmp/upstream-herdr
+  rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+  LIBGHOSTTY_VT_OPTIMIZE=ReleaseFast LIBGHOSTTY_VT_SIMD=true \
+    cargo test --locked --bin herdr hover_bar::tests
+)
+
+# 4. 编译二进制（二选一）
+# 方式 A：本机动态链接快速编译（适合本地开发调试）
+(
+  cd /tmp/upstream-herdr
+  rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+  LIBGHOSTTY_VT_OPTIMIZE=ReleaseFast LIBGHOSTTY_VT_SIMD=true \
+    cargo build --release --locked
+)
+# 产物：/tmp/upstream-herdr/target/release/herdr
+
+# 方式 B：Linux x64 静态单文件编译（与 GitHub Release 产物一致）
+(
+  cd /tmp/upstream-herdr
+  rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+  LIBGHOSTTY_VT_OPTIMIZE=ReleaseFast LIBGHOSTTY_VT_SIMD=true \
+    cargo build --release --locked --target x86_64-unknown-linux-musl
+)
+# 产物：/tmp/upstream-herdr/target/x86_64-unknown-linux-musl/release/herdr
+```
+
+### 无损替换本机程序与词典
+
+如果当前正在 `herdr` 内操作，使用 `mv -f` 原子替换不会中断后台会话：
+
+```bash
+mkdir -p ~/.local/bin ~/.config/herdr/dicts
+
+# 替换二进制（按上面选择的编译方式取对应产物路径）
+cp /tmp/upstream-herdr/target/release/herdr /tmp/herdr-cn-stage
+chmod +x /tmp/herdr-cn-stage
+mv -f /tmp/herdr-cn-stage ~/.local/bin/herdr
+
+# 同步本地词典
+cp dicts/manifest.txt dicts/*.toml ~/.config/herdr/dicts/
+
+# 验证版本
+herdr --version
+```
+
+> 替换完成后，在 `herdr` 中按 `Ctrl + b` 松开再按 `d` 断开客户端，重新执行 `herdr` 即可无损重连并启用新编译版本。
+
+---
+
+## 7. 维护与本地验证命令
 
 ```bash
 # 1. 全量词典静态门禁
