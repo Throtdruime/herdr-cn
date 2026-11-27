@@ -21,6 +21,13 @@ herdr-cn 是面向agent cli初学者的 herdr 悬停释义中文版。
 
 ---
 
+## 支持系统与 Agent
+
+- **支持系统**：目前 Releases 仅提供 **Linux x64** 静态单文件；其他平台（如 macOS、Linux ARM64 等）暂未提供预编译包，如有需要可参考 [USAGE.md](./USAGE.md) 自行在本地注入源码编译。
+- **支持 Agent**：目前仅内置支持并测试了 **`agy`（Antigravity CLI）**、**`claude`（Claude Code）**、**`codex`（OpenAI Codex CLI）** 这三款编码代理。其他编码代理暂未内置词典，如有需要可参考 `dicts/` 目录格式或 [USAGE.md](./USAGE.md) 中的自定义词典说明自行添加并测试。
+
+---
+
 ## 当前词典覆盖范围
 
 | 词典文件 | 适用目标 | 覆盖内容 |
