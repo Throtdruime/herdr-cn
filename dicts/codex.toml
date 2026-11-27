@@ -12,7 +12,7 @@ verified_at = "2026-11-27"
 [[entries]]
 en = "/new"
 en_desc_prefix = "start a new chat during a conversation"
-zh = "开启全新对话会话"
+zh = "开启全新对话"
 detail = "结束当前上下文并开启全新对话，支持直接附带首条提示词"
 usage = "/new [提示词]"
 
@@ -33,22 +33,22 @@ usage = "/compact"
 [[entries]]
 en = "/recap"
 en_desc_prefix = "summarize the current conversation now"
-zh = "立即总结当前对话"
-detail = "按需生成当前对话进展回顾，帮助你快速理清当前上下文"
+zh = "回顾当前对话进展"
+detail = "生成当前对话的阶段摘要，便于快速理清进展（不压缩上下文）"
 usage = "/recap"
 
 [[entries]]
 en = "/resume"
 en_desc_prefix = "resume a saved chat"
-zh = "恢复历史对话会话"
-detail = "打开历史会话列表或按标识续接已保存的 Codex 对话记录"
+zh = "恢复历史对话"
+detail = "打开历史会话列表或按标识续接已保存的 Codex 对话"
 usage = "/resume [会话]"
 
 [[entries]]
 en = "/fork"
 en_desc_prefix = "fork the current chat"
-zh = "分叉当前对话会话"
-detail = "基于当前对话节点分叉出独立新会话继续探索，不影响原对话"
+zh = "分叉当前对话"
+detail = "基于当前进度复制出独立新对话继续探索，不影响原对话"
 usage = "/fork [提示词]"
 
 [[entries]]
@@ -61,8 +61,8 @@ usage = "/rename [名称]"
 [[entries]]
 en = "/archive"
 en_desc_prefix = "archive this session"
-zh = "归档当前对话会话"
-detail = "将当前已完成或暂不需要的会话移入归档，保持会话列表整洁"
+zh = "归档当前会话"
+detail = "将当前已完成或暂不需要的会话移入归档，保持列表整洁"
 usage = "/archive"
 
 [[entries]]
@@ -82,8 +82,8 @@ usage = "/worktree"
 [[entries]]
 en = "/side"
 en_desc_prefix = "start a side conversation"
-zh = "开启旁路附带对话"
-detail = "不打断主线程任务直接开启旁路对话，用于临时追问或查证"
+zh = "开启支线对话"
+detail = "在不打断主线程任务的前提下开启支线对话，用于临时追问"
 usage = "/side [问题]"
 
 [[entries]]
@@ -121,7 +121,7 @@ usage = "/model [模型]"
 en = "/plan"
 en_desc_prefix = "switch to Plan mode"
 zh = "切换至计划模式"
-detail = "进入计划模式先梳理形成实施计划，确认后再动手改代码"
+detail = "进入计划模式先分析并输出实施方案，确认后再动手改代码"
 usage = "/plan [任务描述]"
 
 [[entries]]
@@ -148,8 +148,8 @@ usage = "/daybreak"
 [[entries]]
 en = "/presets"
 en_desc_prefix = "run or save reusable prompts"
-zh = "管理可复用提示预设"
-detail = "保存或快速调用常用的可复用提示词与斜杠命令组合模板"
+zh = "管理常用提示预设"
+detail = "保存或快速调用常用的提示词与斜杠命令模板，减少重复输入"
 usage = "/presets"
 
 # ==============================================================================
@@ -181,7 +181,7 @@ usage = "/init"
 en = "/mention"
 en_desc_prefix = "mention a file"
 zh = "引用指定项目文件"
-detail = "在输入框中快速检索并引用项目文件，将其路径加入当前上下文"
+detail = "快速检索并引用指定项目文件，将其路径加入当前对话上下文"
 usage = "/mention"
 
 [[entries]]
@@ -225,22 +225,22 @@ usage = "/permissions [模式]"
 [[entries]]
 en = "/approve"
 en_desc_prefix = "approve one retry of a recent"
-zh = "批准单次重试操作"
+zh = "放行被拦截的操作"
 detail = "对最近一次被自动审查拦截的操作放行，允许其单次重试执行"
 usage = "/approve"
 
 [[entries]]
 en = "/setup-default-sandbox"
 en_desc_prefix = "set up elevated agent sandbox"
-zh = "配置高权限隔离沙箱"
-detail = "初始化提权 Agent 沙箱环境，降低降级运行时的安全风险"
+zh = "配置系统级安全沙箱"
+detail = "在 Windows 等降级环境配置系统级沙箱，提升命令隔离安全性"
 usage = "/setup-default-sandbox"
 
 [[entries]]
 en = "/experimental"
 en_desc_prefix = "toggle experimental features"
-zh = "开关实验性功能项"
-detail = "打开实验功能列表，按需开关尚在预览阶段的 Codex 新特性"
+zh = "开关实验性功能"
+detail = "打开实验功能列表，按需启停尚在预览阶段的 Codex 新特性"
 usage = "/experimental"
 
 # ==============================================================================
@@ -258,14 +258,14 @@ usage = "/skills"
 en = "/hooks"
 en_desc_prefix = "view and manage lifecycle hooks"
 zh = "管理生命周期 Hook"
-detail = "查看并配置 Codex 执行前后的生命周期钩子脚本与触发规则"
+detail = "查看并配置任务执行前后自动触发的 Hook 脚本与规则"
 usage = "/hooks"
 
 [[entries]]
 en = "/memories"
 en_desc_prefix = "configure memory use and generation"
-zh = "配置会话记忆策略"
-detail = "管理 Codex 跨会话长期记忆的读取使用与自动沉淀生成设置"
+zh = "管理长期记忆设置"
+detail = "配置 Codex 跨会话长期记忆的读取策略与自动生成规则"
 usage = "/memories"
 
 [[entries]]
@@ -293,7 +293,7 @@ usage = "/plugins"
 en = "/agents"
 en_desc_prefix = "open the agent command center"
 zh = "打开 Agent 控制中心"
-detail = "打开多 Agent 指挥中心，集中查看、调度与监控各 Agent"
+detail = "打开 Agent 控制中心，集中查看、调度与监控多个 Agent"
 usage = "/agents"
 
 [[entries]]
@@ -332,21 +332,21 @@ usage = "/status"
 en = "/usage"
 en_desc_prefix = "view account usage or use"
 zh = "查看账户用量与限额"
-detail = "查看当前账户额度消耗情况，或触发可用的用量限额重置机会"
+detail = "查看当前账户额度消耗与剩余限额，可用时在此触发限额重置"
 usage = "/usage [选项]"
 
 [[entries]]
 en = "/warnings"
 en_desc_prefix = "view retained warnings"
-zh = "查看保留警告与诊断"
-detail = "查看运行期间保留的系统警告信息与详细诊断日志，辅助排错"
+zh = "查看运行警告与诊断"
+detail = "查看本次运行记录的系统警告与诊断详情，辅助排查异常"
 usage = "/warnings"
 
 [[entries]]
 en = "/debug-config"
 en_desc_prefix = "show config layers and requirement"
 zh = "排查生效配置层级"
-detail = "展示各层配置文件的合并顺序与来源，用于调试配置覆盖"
+detail = "展示各层配置的加载来源与覆盖优先级，便于排查配置异常"
 usage = "/debug-config"
 
 [[entries]]
@@ -374,21 +374,21 @@ usage = "/theme"
 en = "/title"
 en_desc_prefix = "configure which items appear in the terminal title"
 zh = "配置终端窗口标题"
-detail = "自定义要在终端标签页或窗口标题栏中动态显示的会话信息项"
+detail = "自定义终端窗口或标签页标题栏中显示的会话信息"
 usage = "/title [选项]"
 
 [[entries]]
 en = "/statusline"
 en_desc_prefix = "configure which items appear in the status line"
 zh = "配置底部状态栏字段"
-detail = "自定义 Codex 界面底部状态栏要展示的指标与信息条目"
+detail = "自定义 Codex 底部状态栏中显示的状态指标与信息"
 usage = "/statusline [选项]"
 
 [[entries]]
 en = "/raw"
 en_desc_prefix = "toggle raw scrollback mode"
-zh = "开关原始滚动复制模式"
-detail = "切换原始滚动缓冲模式，便于用终端原生鼠标框选复制输出内容"
+zh = "开关纯文本滚动模式"
+detail = "临时切换至终端原生滚动缓冲，便于直接用鼠标框选复制输出"
 usage = "/raw [选项]"
 
 [[entries]]
@@ -409,14 +409,14 @@ usage = "/pets（同 /pet）"
 en = "/daemon"
 en_desc_prefix = "Manage the local background server"
 zh = "管理本地后台服务"
-detail = "查看或控制 Codex 本地后台常驻服务进程的运行状态"
+detail = "查看或控制 Codex 本地后台服务，支撑后台任务与远程接入"
 usage = "/daemon"
 
 [[entries]]
 en = "/rc"
 en_desc_prefix = "manage remote control for the local"
-zh = "管理后台服务远程控制"
-detail = "配置或启停本地后台服务的远程控制接入，便于跨设备操作"
+zh = "开关后台远程控制"
+detail = "配置或启停本地后台服务的远程控制，支持跨设备操作会话"
 usage = "/rc（同 /remote）"
 
 [[entries]]
@@ -436,8 +436,8 @@ usage = "/stop（同 /clean）"
 [[entries]]
 en = "/feedback"
 en_desc_prefix = "send logs to maintainers"
-zh = "提交日志或导出诊断包"
-detail = "向维护团队发送运行日志反馈问题，或导出诊断日志 ZIP 包"
+zh = "反馈问题或导出日志"
+detail = "向维护团队提交运行日志反馈问题，或导出诊断日志 ZIP 包"
 usage = "/feedback"
 
 [[entries]]
@@ -459,14 +459,14 @@ usage = "/quit（同 /exit）"
 [[entries]]
 en = "/btw"
 en_desc_prefix = "start a side conversation"
-zh = "开启旁路附带对话"
-detail = "/side 的官方别名，在不打断主线程任务的前提下开启旁路追问"
+zh = "开启支线对话"
+detail = "/side 的官方别名，在不打断主线程任务的前提下临时追问"
 usage = "/btw（同 /side）"
 
 [[entries]]
 en = "/remote"
 en_desc_prefix = "manage remote control for the local"
-zh = "管理后台服务远程控制"
+zh = "开关后台远程控制"
 detail = "/rc 的官方别名，配置或启停本地后台服务的远程控制接入"
 usage = "/remote（同 /rc）"
 
