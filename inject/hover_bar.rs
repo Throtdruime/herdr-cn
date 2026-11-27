@@ -6,6 +6,7 @@ pub(super) struct ClientHoverBar {
     pub(super) engine: HoverEngine,
     pub(super) mouse_pos: Option<(u16, u16)>,
     cached_frame: Option<ScreenFrame>,
+    priority: hover_cn::HoverPriorityState,
     last_rendered_text: String,
     last_rendered_underline: Option<hover_cn::HitSpan>,
     transient_notice: Option<String>,
@@ -17,6 +18,7 @@ impl ClientHoverBar {
             engine,
             mouse_pos: None,
             cached_frame: None,
+            priority: hover_cn::HoverPriorityState::new(),
             last_rendered_text: String::new(),
             last_rendered_underline: None,
             transient_notice: None,
@@ -27,36 +29,51 @@ impl ClientHoverBar {
         reserved_rows_for_engine(&self.engine, total_rows)
     }
 
-    fn evaluate_current(&self, cols: u16) -> FrameHoverOutput {
+    fn override_output(&self, cols: u16) -> Option<FrameHoverOutput> {
         let bar_height = self.engine.bar_height();
         if bar_height == 0 {
-            return FrameHoverOutput::idle(0, String::new());
+            return Some(FrameHoverOutput::idle(0, String::new()));
         }
-
-        if let Some(notice) = self.transient_notice.as_deref() {
-            return FrameHoverOutput::idle(
+        self.transient_notice.as_deref().map(|notice| {
+            FrameHoverOutput::idle(
                 bar_height,
                 hover_cn::truncate_to_cols(notice, usize::from(cols)),
-            );
-        }
+            )
+        })
+    }
 
-        match (self.cached_frame.as_ref(), self.mouse_pos) {
-            (Some(frame), Some((col, row))) => self.engine.evaluate_frame(frame, col, row, cols),
-            (Some(frame), None) => {
-                self.engine
-                    .evaluate_frame(frame, u16::MAX, u16::MAX, cols)
-            }
-            (None, _) => {
+    fn evaluate_current(&mut self, cols: u16) -> FrameHoverOutput {
+        if let Some(out) = self.override_output(cols) {
+            return out;
+        }
+        match self.cached_frame.as_ref() {
+            Some(frame) => self
+                .priority
+                .evaluate(&self.engine, frame, self.mouse_pos, cols),
+            None => {
                 let empty = ScreenFrame::new(cols, 0);
-                self.engine.evaluate_frame(&empty, u16::MAX, u16::MAX, cols)
+                self.priority
+                    .evaluate(&self.engine, &empty, self.mouse_pos, cols)
             }
         }
     }
 
-    fn needs_repaint(&self, cols: u16) -> bool {
+    fn preview_on_frame(&self, frame: &ScreenFrame, cols: u16) -> FrameHoverOutput {
+        if let Some(out) = self.override_output(cols) {
+            return out;
+        }
+        self.priority
+            .preview(&self.engine, frame, self.mouse_pos, cols)
+    }
+
+    fn differs_from_rendered(&self, output: &FrameHoverOutput) -> bool {
+        output.bar_text != self.last_rendered_text
+            || output.underline_span != self.last_rendered_underline
+    }
+
+    fn evaluate_and_needs_repaint(&mut self, cols: u16) -> bool {
         let next = self.evaluate_current(cols);
-        next.bar_text != self.last_rendered_text
-            || next.underline_span != self.last_rendered_underline
+        self.differs_from_rendered(&next)
     }
 }
 
@@ -106,7 +123,7 @@ impl ClientShellState {
         if bar.engine.bar_height() == 0 || cols == 0 {
             return false;
         }
-        bar.needs_repaint(cols)
+        bar.evaluate_and_needs_repaint(cols)
     }
 
     pub(super) fn update_hover_bar_mouse(
@@ -132,7 +149,7 @@ impl ClientShellState {
         if cols == 0 {
             return;
         }
-        if bar.needs_repaint(cols) {
+        if bar.evaluate_and_needs_repaint(cols) {
             outcome.repaint = true;
         }
     }
@@ -220,19 +237,65 @@ impl ClientShellState {
         if bar.engine.bar_height() == 0 {
             return false;
         }
-        let hovered_row = bar.mouse_pos.map(|(_, row)| row);
-        let underlined_row = bar.last_rendered_underline.map(|span| span.row);
-        if hovered_row.is_none() && underlined_row.is_none() {
-            return false;
-        }
         let Some((cols, rows)) = self.last_composed_size else {
             return false;
         };
+        if cols == 0 {
+            return false;
+        }
         let pane_area = self.layout(cols, rows).pane_surface;
-        patch.rows.iter().any(|row| {
-            let screen_y = pane_area.y.saturating_add(row.y);
-            hovered_row == Some(screen_y) || underlined_row == Some(screen_y)
-        })
+
+        if let Some(span) = bar.last_rendered_underline {
+            let touches_underlined = patch.rows.iter().any(|row| {
+                let screen_y = pane_area.y.saturating_add(row.y);
+                if screen_y != span.row {
+                    return false;
+                }
+                if row.cells.is_empty() {
+                    return true;
+                }
+                let screen_x = pane_area.x.saturating_add(row.x);
+                let row_end_x =
+                    screen_x.saturating_add(row.cells.len().min(u16::MAX as usize) as u16);
+                screen_x < span.end_col && row_end_x > span.start_col
+            });
+            if touches_underlined {
+                return true;
+            }
+        }
+
+        let hovered_row = bar.mouse_pos.map(|(_, row)| row);
+        let touches_hovered = hovered_row.is_some_and(|hr| {
+            patch
+                .rows
+                .iter()
+                .any(|row| pane_area.y.saturating_add(row.y) == hr)
+        });
+
+        let touches_focused_agent = bar.engine.mode().agent_enabled
+            && bar.cached_frame.as_ref().is_some_and(|screen| {
+                screen.focused_agent_rect().is_some_and(|focused_rect| {
+                    patch.rows.iter().any(|row| {
+                        let screen_y = pane_area.y.saturating_add(row.y);
+                        let screen_x = pane_area.x.saturating_add(row.x);
+                        let row_end_x = screen_x
+                            .saturating_add(row.cells.len().min(u16::MAX as usize) as u16);
+                        focused_rect.intersects_row_span(screen_y, screen_x, row_end_x)
+                    })
+                })
+            });
+
+        if !touches_hovered && !touches_focused_agent {
+            return false;
+        }
+
+        let Some(cached) = bar.cached_frame.as_ref() else {
+            return touches_hovered;
+        };
+        let mut preview_frame = cached.clone();
+        apply_patch_rows_to_screen(&mut preview_frame, pane_area, patch);
+        let next = bar.preview_on_frame(&preview_frame, cols);
+        bar.differs_from_rendered(&next)
     }
 
     pub(super) fn apply_hover_bar_surface_patch(
@@ -246,13 +309,11 @@ impl ClientShellState {
         let Some(screen) = bar.cached_frame.as_mut() else {
             return;
         };
-        for row in &patch.rows {
-            let screen_y = pane_area.y.saturating_add(row.y);
-            if screen_y >= screen.rows() {
-                continue;
+        apply_patch_rows_to_screen(screen, pane_area, patch);
+        if let Some((cols, _)) = self.last_composed_size {
+            if cols > 0 {
+                let _ = bar.evaluate_current(cols);
             }
-            let screen_x = pane_area.x.saturating_add(row.x);
-            write_cells_to_screen_row(screen, screen_y, screen_x, &row.cells);
         }
     }
 
@@ -292,6 +353,7 @@ impl ClientShellState {
         if reserved == 0 || cols == 0 {
             if let Some(bar) = self.hover_bar.as_mut() {
                 bar.cached_frame = None;
+                bar.priority.reset();
                 bar.last_rendered_text.clear();
                 bar.last_rendered_underline = None;
             }
@@ -385,6 +447,63 @@ fn apply_hover_underline(
     }
 }
 
+fn packed_color_to_cell_color(val: u32) -> hover_cn::CellColor {
+    match val >> 24 {
+        0x00 => match val & 0xFF {
+            0x00 => hover_cn::CellColor::Default,
+            1..=16 => hover_cn::CellColor::Indexed(((val & 0xFF) - 1) as u8),
+            _ => hover_cn::CellColor::Default,
+        },
+        0x01 => hover_cn::CellColor::Indexed((val & 0xFF) as u8),
+        0x02 => hover_cn::CellColor::Rgb(
+            ((val >> 16) & 0xFF) as u8,
+            ((val >> 8) & 0xFF) as u8,
+            (val & 0xFF) as u8,
+        ),
+        _ => hover_cn::CellColor::Default,
+    }
+}
+
+fn cell_data_to_style(cell: &crate::protocol::CellData) -> hover_cn::CellStyle {
+    let mut mods = 0u16;
+    let raw = Modifier::from_bits_truncate(cell.modifier & !0xF000);
+    if raw.contains(Modifier::BOLD) {
+        mods |= hover_cn::CellStyle::BOLD;
+    }
+    if raw.contains(Modifier::DIM) {
+        mods |= hover_cn::CellStyle::DIM;
+    }
+    if raw.contains(Modifier::ITALIC) {
+        mods |= hover_cn::CellStyle::ITALIC;
+    }
+    if raw.contains(Modifier::UNDERLINED) {
+        mods |= hover_cn::CellStyle::UNDERLINED;
+    }
+    if raw.contains(Modifier::REVERSED) {
+        mods |= hover_cn::CellStyle::REVERSED;
+    }
+    hover_cn::CellStyle::new(
+        packed_color_to_cell_color(cell.fg),
+        packed_color_to_cell_color(cell.bg),
+        mods,
+    )
+}
+
+fn apply_patch_rows_to_screen(
+    screen: &mut ScreenFrame,
+    pane_area: Rect,
+    patch: &crate::protocol::PaneSurfacePatch,
+) {
+    for row in &patch.rows {
+        let screen_y = pane_area.y.saturating_add(row.y);
+        if screen_y >= screen.rows() {
+            continue;
+        }
+        let screen_x = pane_area.x.saturating_add(row.x);
+        write_cells_to_screen_row(screen, screen_y, screen_x, &row.cells);
+    }
+}
+
 fn write_cells_to_screen_row(
     screen: &mut ScreenFrame,
     row: u16,
@@ -398,20 +517,21 @@ fn write_cells_to_screen_row(
             break;
         }
         let cell = &cells[offset];
+        let style = cell_data_to_style(cell);
         if cell.skip {
-            screen.set_cell(row, col, ' ', true);
+            screen.set_cell_styled(row, col, ' ', true, style);
             offset += 1;
             continue;
         }
         let ch = cell.symbol.chars().next().unwrap_or(' ');
-        screen.set_cell(row, col, ch, false);
+        screen.set_cell_styled(row, col, ch, false, style);
         if hover_cn::char_display_cols(ch) == 2
             && offset + 1 < cells.len()
             && col + 1 < screen.cols()
         {
             let next_cell = &cells[offset + 1];
             if next_cell.skip || next_cell.symbol.is_empty() || next_cell.symbol == " " {
-                screen.set_cell(row, col + 1, ' ', true);
+                screen.set_cell_styled(row, col + 1, ' ', true, style);
                 offset += 2;
                 continue;
             }
@@ -444,20 +564,29 @@ fn build_screen_frame(
     }
 
     let bounds = Rect::new(0, 0, cols, clamped_rows);
+    let focused_pane_id = if popup.is_some() {
+        None
+    } else {
+        snapshot.and_then(|snap| snap.focused_pane_id.as_deref())
+    };
     for pane_hit in panes {
         let clipped = pane_hit.inner_rect.intersection(bounds);
         if clipped.is_empty() {
             continue;
         }
         let zone = resolve_pane_zone(snapshot, &pane_hit.pane_id);
-        screen.add_zone(to_hover_rect(clipped), zone);
+        if focused_pane_id == Some(pane_hit.pane_id.as_str()) {
+            screen.add_focused_zone(to_hover_rect(clipped), zone);
+        } else {
+            screen.add_zone(to_hover_rect(clipped), zone);
+        }
     }
 
     if let Some(popup_hit) = popup {
         let clipped = popup_hit.inner_rect.intersection(bounds);
         if !clipped.is_empty() {
             let zone = resolve_pane_zone(snapshot, &popup_hit.pane_id);
-            screen.add_zone(to_hover_rect(clipped), zone);
+            screen.add_focused_zone(to_hover_rect(clipped), zone);
         }
     }
 
@@ -1242,5 +1371,346 @@ zh = "查看帮助列表"
         assert!(toggled.repaint);
         let after_toggle = state.compose(110, 24).expect("after toggle");
         assert!(underlined_cols(&after_toggle.frame, pane_rect.y).is_empty());
+    }
+
+    fn styled_surface_row_cells(text: &str, style: Style) -> Vec<crate::protocol::CellData> {
+        let width = u16::try_from(text.chars().count()).unwrap_or(0).max(1);
+        let mut buf = Buffer::empty(Rect::new(0, 0, width, 1));
+        buf.set_string(0, 0, text, style);
+        (0..width)
+            .map(|c| crate::protocol::CellData::from_ratatui_cell(&buf[(c, 0)]))
+            .collect()
+    }
+
+    #[test]
+    fn menu_selection_priority_hover_fallback_and_surface_patch_integration() {
+        let tmp = TempDir::new("menu_priority_and_patch");
+        let cfg_path = tmp.path.join(hover_cn::CONFIG_FILENAME);
+        let dict_dir = tmp.path.join("dicts");
+        write_test_dicts(&dict_dir);
+
+        let engine = HoverEngine::new(cfg_path, dict_dir);
+        let shell_config = ClientShellConfig::from_config(&Config::default()).with_hover_cn(engine);
+        let mut state = ClientShellState::new(shell_config);
+
+        // Split-pane snapshot: pane_1 (focused agy) + pane_2 (unfocused agy)
+        let mut snap = test_snapshot(Some("agy"));
+        snap.panes.push(ClientShellPane {
+            pane_id: "pane_2".into(),
+            workspace_id: "ws_1".into(),
+            tab_id: "tab_1".into(),
+            label: None,
+            cwd: Some("/repo".into()),
+            foreground_cwd: Some("/repo".into()),
+            focused: false,
+            right_click_passthrough: false,
+        });
+        snap.agents.push(ClientShellAgent {
+            pane_id: "pane_2".into(),
+            workspace_id: "ws_1".into(),
+            tab_id: "tab_1".into(),
+            name: Some("agy".into()),
+            display_agent: Some("agy".into()),
+            agent: Some("agy".into()),
+            title: None,
+            terminal_title: None,
+            terminal_title_stripped: None,
+            agent_status: AgentStatus::Idle,
+            state_change_seq: 1,
+            state_labels: Vec::new(),
+            tokens: Vec::new(),
+            focused: false,
+        });
+        state.set_snapshot(Box::new(snap));
+
+        // Build a 2-pane surface (80x8): pane_1 on left (0..45), pane_2 on right (45..80).
+        // pane_1 has a background-highlighted slash menu (codex/agy style) selecting row 0 (`/compact`).
+        let normal = Style::default();
+        let selected_bg = Style::default().bg(ratatui::style::Color::Indexed(238));
+        let mut surface_buf = Buffer::empty(Rect::new(0, 0, 80, 8));
+        surface_buf.set_string(0, 0, "  /compact   Compact conversation history ", selected_bg);
+        surface_buf.set_string(0, 1, "  /help      Show available commands      ", normal);
+        surface_buf.set_string(0, 2, "  /my-skill  Custom local workflow        ", normal);
+        surface_buf.set_string(0, 4, "  plain output line                       ", normal);
+        surface_buf.set_string(45, 0, "  unfocused pane output            ", normal);
+
+        let pane1_desc = PaneSurfacePane {
+            pane_id: "pane_1".into(),
+            content_revision: 0,
+            rect: SurfaceRect {
+                x: 0,
+                y: 0,
+                width: 45,
+                height: 8,
+            },
+            inner_rect: SurfaceRect {
+                x: 0,
+                y: 0,
+                width: 45,
+                height: 8,
+            },
+            scrollbar_rect: None,
+            scroll: None,
+            focused: true,
+            mouse_reporting: false,
+            sgr_pixel_mouse: false,
+            alternate_screen_active: false,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let pane2_desc = PaneSurfacePane {
+            pane_id: "pane_2".into(),
+            content_revision: 0,
+            rect: SurfaceRect {
+                x: 45,
+                y: 0,
+                width: 35,
+                height: 8,
+            },
+            inner_rect: SurfaceRect {
+                x: 45,
+                y: 0,
+                width: 35,
+                height: 8,
+            },
+            scrollbar_rect: None,
+            scroll: None,
+            focused: false,
+            mouse_reporting: false,
+            sgr_pixel_mouse: false,
+            alternate_screen_active: false,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        state.set_pane_surface(PaneSurfaceFrame {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            surface_revision: 1,
+            frame: FrameData::from_ratatui_buffer_with_hyperlinks(&surface_buf, None, &[]),
+            panes: vec![pane1_desc.clone(), pane2_desc.clone()],
+            splits: Vec::new(),
+            popup: None,
+            graphics: crate::protocol::SurfaceGraphicsScene::default(),
+        });
+
+        // 1. Default open menu without mouse movement -> shows /compact, NO underline anywhere
+        let initial = state.compose(110, 24).expect("initial menu frame");
+        assert!(
+            row_text(&initial.frame, 23).contains("[/compact] ｜ 压缩对话上下文"),
+            "initial bar: {:?}",
+            row_text(&initial.frame, 23)
+        );
+        let pane_rect = state.hits.panes[0].inner_rect;
+        assert!(underlined_cols(&initial.frame, pane_rect.y).is_empty());
+
+        // 2. Move mouse onto host word "spaces" -> switches to mouse priority with Hover Underline
+        let sidebar_row0 = row_text(&initial.frame, 0);
+        let spaces_col = sidebar_row0.find("spaces").expect("sidebar spaces header") as u16;
+        let move_host = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: spaces_col + 1,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_host.repaint);
+        let host_frame = state.compose(110, 24).expect("host hover frame");
+        assert!(row_text(&host_frame.frame, 23).contains("[spaces] ｜ 工作区列表栏"));
+        assert_eq!(
+            underlined_cols(&host_frame.frame, 0),
+            (spaces_col..spaces_col + 6).collect::<Vec<_>>()
+        );
+
+        // 3. Move mouse onto blank row and Skill row -> falls back to selected menu /compact, clears underline
+        let move_blank = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y + 4,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_blank.repaint);
+        let blank_frame = state.compose(110, 24).expect("fallback from blank");
+        assert!(row_text(&blank_frame.frame, 23).contains("[/compact] ｜ 压缩对话上下文"));
+        assert!(underlined_cols(&blank_frame.frame, 0).is_empty());
+
+        let move_skill = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y + 2,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(!move_skill.repaint);
+
+        // 4. Move mouse back to "spaces" (underline active), then send PaneSurfacePatch on focused pane
+        //    moving background highlight from /compact (row 0) to /help (row 1) -> must block fast-path,
+        //    switch Hover Bar to /help, and clear "spaces" underline!
+        let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: spaces_col + 1,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        let before_patch = state.compose(110, 24).expect("hover spaces before patch");
+        assert_eq!(
+            underlined_cols(&before_patch.frame, 0),
+            (spaces_col..spaces_col + 6).collect::<Vec<_>>()
+        );
+
+        let patch_select_help = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 1,
+            surface_revision: 2,
+            rows: vec![
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 0,
+                    cells: styled_surface_row_cells(
+                        "  /compact   Compact conversation history ",
+                        normal,
+                    ),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 1,
+                    cells: styled_surface_row_cells(
+                        "  /help      Show available commands      ",
+                        selected_bg,
+                    ),
+                },
+            ],
+            panes: vec![pane1_desc.clone()],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_select_help),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(None)
+        ));
+        let after_help = state.compose(110, 24).expect("after select /help patch");
+        assert!(
+            row_text(&after_help.frame, 23).contains("[/help] ｜ 查看帮助列表"),
+            "bar after /help patch: {:?}",
+            row_text(&after_help.frame, 23)
+        );
+        assert!(
+            underlined_cols(&after_help.frame, 0).is_empty(),
+            "menu change must clear old host underline"
+        );
+
+        // 5. Patch moving menu selection to Skill (/my-skill, row 2) while mouse stays stationary on "spaces"
+        //    -> blocks fast-path, clears bar to idle (does NOT fall back to stationary mouse), no underline
+        let patch_select_skill = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 2,
+            surface_revision: 3,
+            rows: vec![
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 1,
+                    cells: styled_surface_row_cells(
+                        "  /help      Show available commands      ",
+                        normal,
+                    ),
+                },
+                crate::protocol::PaneSurfacePatchRow {
+                    x: 0,
+                    y: 2,
+                    cells: styled_surface_row_cells(
+                        "  /my-skill  Custom local workflow        ",
+                        selected_bg,
+                    ),
+                },
+            ],
+            panes: vec![pane1_desc.clone()],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_select_skill),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(None)
+        ));
+        let after_skill = state.compose(110, 24).expect("after select skill patch");
+        assert!(
+            row_text(&after_skill.frame, 23).contains("悬停译文：宿主+代理"),
+            "bar after skill patch: {:?}",
+            row_text(&after_skill.frame, 23)
+        );
+        assert!(underlined_cols(&after_skill.frame, 0).is_empty());
+
+        // 6. Unrelated patch on focused pane (row 4 output) MUST keep fast-path (no redundant full compose)
+        let patch_unrelated = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 3,
+            surface_revision: 4,
+            rows: vec![crate::protocol::PaneSurfacePatchRow {
+                x: 0,
+                y: 4,
+                cells: styled_surface_row_cells(
+                    "  streaming log line 42                   ",
+                    normal,
+                ),
+            }],
+            panes: vec![pane1_desc.clone()],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_unrelated),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(Some(_))
+        ));
+
+        // 7. Unfocused pane (pane_2) receiving a highlighted slash menu patch MUST keep fast-path
+        //    and MUST NOT hijack Hover Bar!
+        let patch_unfocused = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 4,
+            surface_revision: 5,
+            rows: vec![crate::protocol::PaneSurfacePatchRow {
+                x: 45,
+                y: 0,
+                cells: styled_surface_row_cells("❯ /help Show available commands", selected_bg),
+            }],
+            panes: vec![pane2_desc],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_unfocused),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(Some(_))
+        ));
+
+        // 8. Moving mouse again (1 col over on "spaces") restores mouse hover and underline
+        let move_restore = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: spaces_col + 2,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_restore.repaint);
+        let restored = state.compose(110, 24).expect("restored hover frame");
+        assert!(row_text(&restored.frame, 23).contains("[spaces] ｜ 工作区列表栏"));
+        assert_eq!(
+            underlined_cols(&restored.frame, 0),
+            (spaces_col..spaces_col + 6).collect::<Vec<_>>()
+        );
+
+        // 9. Even with Hover Underline active on row 0 ("spaces" in sidebar), an unfocused-pane
+        //    patch on a non-overlapping horizontal range MUST still keep fast-path (no redundant repaint)
+        let patch_unfocused_same_row = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 5,
+            surface_revision: 6,
+            rows: vec![crate::protocol::PaneSurfacePatchRow {
+                x: 45,
+                y: 0,
+                cells: styled_surface_row_cells("  other unfocused output line  ", normal),
+            }],
+            panes: vec![state.pane_surface.as_ref().unwrap().panes[1].clone()],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_unfocused_same_row),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(Some(_))
+        ));
     }
 }

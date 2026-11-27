@@ -1946,3 +1946,173 @@ zh = "压缩 Codex 上下文"
         hover_cn::MenuSelection::None
     );
 }
+
+#[test]
+fn priority_state_machine_follows_latest_change_between_mouse_hover_and_menu_selection() {
+    let temp = TempDir::new("priority_state_machine");
+    let host_toml = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "Blocked"
+zh = "等待人工确认"
+"#;
+    let agy_toml = r#"
+[meta]
+kind = "agent"
+target = "agy"
+en_doc_url = "https://antigravity.google/docs/cli/reference.md"
+zh_doc_url = "none"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Compact conversation history"
+zh = "压缩对话上下文"
+
+[[entries]]
+en = "/help"
+en_desc_prefix = "Show available commands"
+zh = "查看帮助列表"
+"#;
+    fs::write(temp.path.join("host.toml"), host_toml).unwrap();
+    fs::write(temp.path.join("agy.toml"), agy_toml).unwrap();
+
+    let mut engine = HoverEngine::load_from_dir(&temp.path);
+    let mut priority = hover_cn::HoverPriorityState::new();
+
+    let make_frame = |selected_idx: Option<usize>| -> ScreenFrame {
+        let mut frame = ScreenFrame::new(100, 14);
+        frame.add_focused_zone(Rect::new(20, 0, 80, 13), MatchZone::agent("agy"));
+        // Host sidebar word "Blocked" at row 1, cols 2..9
+        frame.put_str(1, 2, "Blocked");
+        // Blank row at row 3 inside agent pane
+        frame.put_str(3, 22, "plain output line");
+
+        let rows = [
+            "/compact     Compact conversation history",
+            "/help        Show available commands",
+            "/my-skill    Custom local workflow",
+        ];
+        if let Some(sel) = selected_idx {
+            for (idx, text) in rows.iter().enumerate() {
+                let prefix = if idx == sel { "❯ " } else { "  " };
+                frame.put_str(6 + idx as u16, 22, &format!("{prefix}{text}"));
+            }
+        }
+        frame
+    };
+
+    // 1. Default open slash menu with no mouse movement -> menu priority shows /compact, no underline
+    let frame_sel_compact = make_frame(Some(0));
+    let out1 = priority.evaluate(&engine, &frame_sel_compact, None, 100);
+    assert_eq!(out1.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(out1.underline_span, None);
+    assert!(out1.bar_text.contains("[/compact] ｜ 压缩对话上下文"));
+
+    // 2. Move mouse onto host word "Blocked" -> mouse priority with Hover Underline on "Blocked"
+    let out2 = priority.evaluate(&engine, &frame_sel_compact, Some((4, 1)), 100);
+    assert_eq!(out2.matched_key.as_deref(), Some("Blocked"));
+    assert_eq!(
+        out2.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 1,
+            start_col: 2,
+            end_col: 9,
+        })
+    );
+
+    // 3. Move mouse onto another slash command (/help description on row 7) -> mouse priority + underline on /help
+    let out3 = priority.evaluate(&engine, &frame_sel_compact, Some((40, 7)), 100);
+    assert_eq!(out3.matched_key.as_deref(), Some("/help"));
+    assert_eq!(
+        out3.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 7,
+            start_col: 24,
+            end_col: 29,
+        })
+    );
+
+    // 4a. Move mouse onto blank space (no dictionary hit) -> falls back to selected menu /compact, no underline
+    let out4a = priority.evaluate(&engine, &frame_sel_compact, Some((25, 3)), 100);
+    assert_eq!(out4a.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(out4a.underline_span, None);
+
+    // 4b. Move mouse onto Skill row (/my-skill, no dictionary hit) -> falls back to selected menu /compact, no underline
+    let out4b = priority.evaluate(&engine, &frame_sel_compact, Some((26, 8)), 100);
+    assert_eq!(out4b.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(out4b.underline_span, None);
+
+    // 5. Move mouse back onto "Blocked" -> shows Blocked with underline
+    let out5 = priority.evaluate(&engine, &frame_sel_compact, Some((4, 1)), 100);
+    assert_eq!(out5.matched_key.as_deref(), Some("Blocked"));
+    assert!(out5.underline_span.is_some());
+
+    // 6. Preview menu change to /help while mouse stays at (4, 1) -> preview returns /help without mutating state
+    let frame_sel_help = make_frame(Some(1));
+    let preview_help = priority.preview(&engine, &frame_sel_help, Some((4, 1)), 100);
+    assert_eq!(preview_help.matched_key.as_deref(), Some("/help"));
+    assert_eq!(preview_help.underline_span, None);
+    // State was not mutated by preview: re-evaluating original frame still shows Blocked
+    assert_eq!(
+        priority
+            .evaluate(&engine, &frame_sel_compact, Some((4, 1)), 100)
+            .matched_key
+            .as_deref(),
+        Some("Blocked")
+    );
+
+    // Now actually evaluate menu change to /help with stationary mouse -> switches to menu priority, clears underline
+    let out6 = priority.evaluate(&engine, &frame_sel_help, Some((4, 1)), 100);
+    assert_eq!(out6.matched_key.as_deref(), Some("/help"));
+    assert_eq!(out6.underline_span, None);
+
+    // 7. Change menu selection to Skill (/my-skill) while mouse stays stationary on "Blocked"
+    //    -> switches/stays menu priority, clears bar to idle and removes underline (no fallback to stationary mouse)
+    let frame_sel_skill = make_frame(Some(2));
+    let out7 = priority.evaluate(&engine, &frame_sel_skill, Some((4, 1)), 100);
+    assert_eq!(out7.matched_key, None);
+    assert_eq!(out7.underline_span, None);
+    assert_eq!(out7.bar_text, "悬停译文：宿主+代理");
+
+    // 8. Move mouse slightly (still on "Blocked", col 5 instead of 4) -> restores mouse hover with underline
+    let out8 = priority.evaluate(&engine, &frame_sel_skill, Some((5, 1)), 100);
+    assert_eq!(out8.matched_key.as_deref(), Some("Blocked"));
+    assert_eq!(
+        out8.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 1,
+            start_col: 2,
+            end_col: 9,
+        })
+    );
+
+    // 9. Toggling HoverMode to host_only while hovering "Blocked" with menu open keeps host hover active
+    engine.set_mode(hover_cn::HoverMode::host_only()).unwrap();
+    let out9 = priority.evaluate(&engine, &frame_sel_help, Some((5, 1)), 100);
+    assert_eq!(out9.matched_key.as_deref(), Some("Blocked"));
+    assert!(out9.underline_span.is_some());
+
+    // Restore all_enabled, hover "Blocked", then close menu completely -> returns to idle until mouse moves again
+    engine.set_mode(hover_cn::HoverMode::all_enabled()).unwrap();
+    let _ = priority.evaluate(&engine, &frame_sel_compact, Some((4, 1)), 100);
+    let _ = priority.evaluate(&engine, &frame_sel_compact, Some((5, 1)), 100);
+    let frame_no_menu = make_frame(None);
+    let out10 = priority.evaluate(&engine, &frame_no_menu, Some((5, 1)), 100);
+    assert_eq!(out10.matched_key, None);
+    assert_eq!(out10.underline_span, None);
+    assert_eq!(out10.bar_text, "悬停译文：宿主+代理");
+
+    // 10. Neither mouse nor menu hits any dictionary entry -> idle bar and no underline
+    let out11 = priority.evaluate(&engine, &frame_no_menu, Some((25, 3)), 100);
+    assert_eq!(out11.matched_key, None);
+    assert_eq!(out11.underline_span, None);
+    assert_eq!(out11.bar_text, "悬停译文：宿主+代理");
+}

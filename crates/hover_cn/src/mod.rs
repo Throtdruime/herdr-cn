@@ -60,6 +60,12 @@ impl Rect {
         let end_row = self.row.saturating_add(self.height);
         col >= self.col && col < end_col && row >= self.row && row < end_row
     }
+
+    pub const fn intersects_row_span(&self, row: u16, start_col: u16, end_col: u16) -> bool {
+        let rect_end_row = self.row.saturating_add(self.height);
+        let rect_end_col = self.col.saturating_add(self.width);
+        row >= self.row && row < rect_end_row && start_col < rect_end_col && end_col > self.col
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,6 +304,13 @@ impl ScreenFrame {
             .rev()
             .find(|(_, region)| region.focused)
             .map(|(idx, region)| (idx, region.rect, &region.zone))
+    }
+
+    pub fn focused_agent_rect(&self) -> Option<Rect> {
+        self.focused_zone().and_then(|(_, rect, zone)| match zone {
+            MatchZone::Pane { agent: Some(_) } => Some(rect),
+            MatchZone::Host | MatchZone::Pane { agent: None } => None,
+        })
     }
 
     pub(crate) fn topmost_zone_idx(&self, col: u16, row: u16) -> Option<usize> {
@@ -602,6 +615,135 @@ impl HoverEngine {
             return MenuSelection::None;
         }
         menu::detect_focused_menu_selection(frame, &self.dicts, mode.bar_height(), bar_cols)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum InteractionPriority {
+    #[default]
+    Menu,
+    Mouse,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum MenuSelectionKey {
+    #[default]
+    None,
+    Matched {
+        row: u16,
+        command: String,
+    },
+    Unmapped {
+        row: u16,
+        command: String,
+    },
+}
+
+impl MenuSelectionKey {
+    fn from_selection(selection: &MenuSelection) -> Self {
+        match selection {
+            MenuSelection::None => Self::None,
+            MenuSelection::Matched { row, command, .. } => Self::Matched {
+                row: *row,
+                command: command.clone(),
+            },
+            MenuSelection::Unmapped { row, command } => Self::Unmapped {
+                row: *row,
+                command: command.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct HoverPriorityState {
+    priority: InteractionPriority,
+    last_mouse_pos: Option<(u16, u16)>,
+    last_menu: MenuSelectionKey,
+}
+
+impl HoverPriorityState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn reset(&mut self) {
+        self.priority = InteractionPriority::Menu;
+        self.last_mouse_pos = None;
+        self.last_menu = MenuSelectionKey::None;
+    }
+
+    pub fn preview(
+        &self,
+        engine: &HoverEngine,
+        frame: &ScreenFrame,
+        mouse_pos: Option<(u16, u16)>,
+        bar_cols: u16,
+    ) -> FrameHoverOutput {
+        let mut cloned = self.clone();
+        cloned.evaluate(engine, frame, mouse_pos, bar_cols)
+    }
+
+    pub fn evaluate(
+        &mut self,
+        engine: &HoverEngine,
+        frame: &ScreenFrame,
+        mouse_pos: Option<(u16, u16)>,
+        bar_cols: u16,
+    ) -> FrameHoverOutput {
+        let mouse_out = match mouse_pos {
+            Some((col, row)) => engine.evaluate_frame(frame, col, row, bar_cols),
+            None => engine.evaluate_frame(frame, u16::MAX, u16::MAX, bar_cols),
+        };
+        let mode = engine.mode();
+        if !mode.is_active() || bar_cols == 0 || !engine.has_dictionaries() {
+            self.last_mouse_pos = mouse_pos;
+            self.last_menu = MenuSelectionKey::None;
+            return mouse_out;
+        }
+
+        let idle_out = FrameHoverOutput::idle(
+            mode.bar_height(),
+            truncate_to_cols(mode.status_label(), bar_cols as usize),
+        );
+
+        let mouse_changed = mouse_pos != self.last_mouse_pos;
+        self.last_mouse_pos = mouse_pos;
+
+        if !mode.agent_enabled {
+            self.last_menu = MenuSelectionKey::None;
+            if mouse_changed {
+                self.priority = InteractionPriority::Mouse;
+            }
+            return mouse_out;
+        }
+
+        let menu = engine.evaluate_focused_menu(frame, bar_cols);
+        let menu_key = MenuSelectionKey::from_selection(&menu);
+        let menu_changed = menu_key != self.last_menu;
+        self.last_menu = menu_key;
+
+        if menu_changed {
+            self.priority = InteractionPriority::Menu;
+        } else if mouse_changed {
+            self.priority = InteractionPriority::Mouse;
+        }
+
+        match self.priority {
+            InteractionPriority::Mouse => {
+                if mouse_out.matched_key.is_some() {
+                    mouse_out
+                } else if let MenuSelection::Matched { output, .. } = menu {
+                    output
+                } else {
+                    idle_out
+                }
+            }
+            InteractionPriority::Menu => match menu {
+                MenuSelection::Matched { output, .. } => output,
+                MenuSelection::Unmapped { .. } | MenuSelection::None => idle_out,
+            },
+        }
     }
 }
 
