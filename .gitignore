@@ -11,18 +11,24 @@ __pycache__/
 # Build, release & temporary artifacts
 /build/
 /dist/
+/stage-bin/
 /upstream/
+/upstream-herdr/
 /herdr-upstream/
+upstream-report.md
 *.tar.gz
 SHA256SUMS
 *.orig
 *.bak
 *.tmp
 
-# Local planning, issue tracker & internal docs
+# Local planning, issue tracker, agent skills & internal docs
 scratch/
 .scratch/
 /docs/
+/.agents/
+/AGENTS.md
+/GLOSSARY.md
 
 # Secrets & environment
 .env
