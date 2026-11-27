@@ -1,0 +1,1045 @@
+[meta]
+kind = "agent"
+target = "claude"
+en_doc_url = "https://code.claude.com/docs/en/commands"
+zh_doc_url = "https://code.claude.com/docs/zh-CN/commands"
+verified_at = "2026-11-27"
+
+# ==============================================================================
+# 1. 核心会话与上下文管理（Session & Context）
+# ==============================================================================
+
+[[entries]]
+en = "/clear"
+en_desc_prefix = "Start a new conversation"
+zh = "清空对话开启新会话"
+detail = "以空上下文开始新对话，保留项目记忆并可为旧会话命名"
+usage = "/clear [会话名]"
+
+[[entries]]
+en = "/compact"
+en_desc_prefix = "Free up context by summarizing"
+zh = "压缩对话上下文"
+detail = "总结当前对话以释放上下文空间，可指定摘要保留重点"
+usage = "/compact [保留重点]"
+
+[[entries]]
+en = "/autocompact"
+en_desc_prefix = "Set the auto-compact window"
+zh = "设置自动压缩窗口"
+detail = "配置上下文填充到多少 Token 时触发自动压缩"
+usage = "/autocompact [auto|大小]"
+
+[[entries]]
+en = "/context"
+en_desc_prefix = "Visualize current context usage"
+zh = "查看上下文占用网格"
+detail = "以彩色网格可视化当前上下文占比并给出空间优化建议"
+usage = "/context [all]"
+
+[[entries]]
+en = "/rewind"
+en_desc_prefix = "Rewind the conversation"
+zh = "回退对话或代码状态"
+detail = "按检查点回滚对话与代码更改，或从指定消息起生成摘要"
+usage = "/rewind（同 /undo）"
+
+[[entries]]
+en = "/resume"
+en_desc_prefix = "Resume a conversation"
+zh = "恢复历史或后台会话"
+detail = "按 ID 或名称恢复历史对话，或通过选择器附加到后台会话"
+usage = "/resume [会话]"
+
+[[entries]]
+en = "/branch"
+en_desc_prefix = "Create a branch of the current"
+zh = "分支当前对话路线"
+detail = "在当前节点创建对话分支并切入尝试，原对话保留可恢复"
+usage = "/branch [名称]"
+
+[[entries]]
+en = "/fork"
+en_desc_prefix = "Copy the current conversation"
+zh = "复制到新后台会话"
+detail = "将当前对话复制到独立后台会话继续运行，原会话不受影响"
+usage = "/fork [提示词]"
+
+[[entries]]
+en = "/rename"
+en_desc_prefix = "Rename the current session"
+zh = "重命名当前会话"
+detail = "自定义当前会话名称并显示在提示栏，留空则按历史自动生成"
+usage = "/rename [名称]"
+
+[[entries]]
+en = "/recap"
+en_desc_prefix = "Generate a one-line summary"
+zh = "生成会话单行回顾"
+detail = "按需生成当前会话的简短单行摘要，便于快速找回上下文"
+usage = "/recap"
+
+[[entries]]
+en = "/btw"
+en_desc_prefix = "Ask a side question"
+zh = "提出旁路附带问题"
+detail = "询问与当前会话相关的附带问题，不计入主对话上下文历史"
+usage = "/btw [问题]"
+
+[[entries]]
+en = "/copy"
+en_desc_prefix = "Copy the last assistant response"
+zh = "复制助手回复内容"
+detail = "复制最近或倒数第 N 条回复，可交互选单个代码块或写文件"
+usage = "/copy [N]"
+
+[[entries]]
+en = "/export"
+en_desc_prefix = "Export the current conversation"
+zh = "导出对话为纯文本"
+detail = "将当前对话导出到指定文件，或打开弹窗复制到剪贴板"
+usage = "/export [文件名]"
+
+[[entries]]
+en = "/exit"
+en_desc_prefix = "Exit the CLI"
+zh = "退出当前 CLI 会话"
+usage = "/exit（同 /quit）"
+
+[[entries]]
+en = "/restart"
+en_desc_prefix = "Restart Claude Code"
+zh = "重启应用并恢复会话"
+detail = "重启 Claude Code 并续接当前会话，使已安装的更新生效"
+usage = "/restart（同 /update）"
+
+# ==============================================================================
+# 2. 模型、推理与输出控制（Model, Effort & Output）
+# ==============================================================================
+
+[[entries]]
+en = "/model"
+en_desc_prefix = "Switch the AI model"
+zh = "切换当前 AI 模型"
+detail = "切换 AI 模型并设为新会话默认，支持按左右键调节推理强度"
+usage = "/model [模型名]"
+
+[[entries]]
+en = "/effort"
+en_desc_prefix = "Set the effort level"
+zh = "调整模型推理强度"
+detail = "设置模型的 Effort 推理级别，或开关会话的 ultracode 模式"
+usage = "/effort [级别|auto]"
+
+[[entries]]
+en = "/fast"
+en_desc_prefix = "Toggle fast mode"
+zh = "开关快速响应模式"
+detail = "开启或关闭快速模式，支持在回答中途即时切换"
+usage = "/fast [on|off]"
+
+[[entries]]
+en = "/plan"
+en_desc_prefix = "Enter plan mode"
+zh = "进入任务计划模式"
+detail = "切换至计划模式先分析规划再改代码，可附带任务描述直接开始"
+usage = "/plan [任务描述]"
+
+[[entries]]
+en = "/advisor"
+en_desc_prefix = "Enable or disable the advisor"
+zh = "开关顾问模型工具"
+detail = "启用或关闭顾问工具，在任务关键节点咨询第二个模型获取指导"
+usage = "/advisor [模型|off]"
+
+[[entries]]
+en = "/output-style"
+en_desc_prefix = "List output styles"
+zh = "切换回复输出样式"
+detail = "列出可用输出样式或切换至指定风格（如 concise）"
+usage = "/output-style [样式]"
+
+[[entries]]
+en = "/voice"
+en_desc_prefix = "Toggle voice dictation"
+zh = "开关语音听写输入"
+detail = "开启或关闭语音听写功能，或指定按住说话与点击切换模式"
+usage = "/voice [hold|tap|off]"
+
+# ==============================================================================
+# 3. 后台任务、子代理与工作流（Background, Subagents & Workflows）
+# ==============================================================================
+
+[[entries]]
+en = "/agents"
+en_desc_prefix = "Print a reminder to ask Claude"
+zh = "管理自定义子代理"
+detail = "提示通过对话或编辑 .claude/agents/ 目录创建和管理子代理"
+usage = "/agents"
+
+[[entries]]
+en = "/list-agents"
+en_desc_prefix = "List the subagents"
+zh = "列出可通信 Agent"
+detail = "查看当前可跨会话发消息的子代理、团队队友及其他会话名称"
+usage = "/list-agents"
+
+[[entries]]
+en = "/background"
+en_desc_prefix = "Detach the current session"
+zh = "转为后台 Agent 运行"
+detail = "分离当前会话到后台继续执行并释放终端，分离前可附带指令"
+usage = "/background [提示词]"
+
+[[entries]]
+en = "/stop"
+en_desc_prefix = "Stop the background session"
+zh = "停止当前后台会话"
+detail = "终止已附加或指定的后台会话，保留会话记录与 Worktree"
+usage = "/stop"
+
+[[entries]]
+en = "/subtask"
+en_desc_prefix = "Spawn a forked subagent"
+zh = "派发分叉后台子任务"
+detail = "启动继承完整对话的后台子代理执行附带任务，完成后回报结果"
+usage = "/subtask <任务>"
+
+[[entries]]
+en = "/tasks"
+en_desc_prefix = "View and manage background work"
+zh = "管理会话后台任务"
+detail = "查看并管理当前会话中的后台工作与已完成的子代理状态"
+usage = "/tasks（同 /bashes）"
+
+[[entries]]
+en = "/batch"
+en_desc_prefix = "Orchestrate large-scale changes"
+zh = "并行编排大规模改动"
+detail = "将大型代码改造拆分为独立单元，在各自 Worktree 中并行实施"
+usage = "/batch <指令>"
+
+[[entries]]
+en = "/goal"
+en_desc_prefix = "Set a goal"
+zh = "设定持续执行目标"
+detail = "设定验收条件让 Claude 跨轮次持续推进，直至目标达成或清除"
+usage = "/goal [条件|clear]"
+
+[[entries]]
+en = "/loop"
+en_desc_prefix = "Run a prompt repeatedly"
+zh = "按间隔循环执行提示"
+detail = "会话保持打开期间定时重复运行提示词，留空可由模型定节奏"
+usage = "/loop [间隔] [提示词]"
+
+[[entries]]
+en = "/schedule"
+en_desc_prefix = "Create, update, list, or run"
+zh = "管理云端定时任务"
+detail = "通过对话创建、更新、列出或运行云端定时任务（原 Routine）"
+usage = "/schedule [描述]"
+
+[[entries]]
+en = "/workflows"
+en_desc_prefix = "Open the workflow progress view"
+zh = "打开工作流进度视图"
+detail = "查看正在运行与已完成的动态工作流，支持暂停、恢复或保存"
+usage = "/workflows"
+
+[[entries]]
+en = "/workflow-authoring"
+en_desc_prefix = "Load the reference for writing"
+zh = "加载工作流编写参考"
+detail = "加载动态工作流脚本 API、恢复机制与示例，辅助编写脚本"
+usage = "/workflow-authoring"
+
+[[entries]]
+en = "/deep-research"
+en_desc_prefix = "Fan out web searches"
+zh = "运行深度网络调研"
+detail = "多子代理并行检索并交叉核对网络来源，综合生成带引用报告"
+usage = "/deep-research <问题>"
+
+# ==============================================================================
+# 4. 代码审查、测试与发布（Review, Verify & Ship）
+# ==============================================================================
+
+[[entries]]
+en = "/diff"
+en_desc_prefix = "Review the changes"
+zh = "查看工作树代码 Diff"
+detail = "审阅当前工作树中的所有改动，包含 Claude 已完成的编辑"
+usage = "/diff"
+
+[[entries]]
+en = "/code-review"
+en_desc_prefix = "Review the current diff"
+zh = "审查代码或 PR 缺陷"
+detail = "检查当前 Diff、分支或 PR 的正确性缺陷，支持自动修复"
+usage = "/code-review [级别|目标]"
+
+[[entries]]
+en = "/review"
+en_desc_prefix = "Review the current diff"
+zh = "审查代码或 PR 缺陷"
+detail = "/code-review 的官方别名，审查当前 Diff、分支或指定 PR"
+usage = "/review [级别|目标]"
+
+[[entries]]
+en = "/ultrareview"
+en_desc_prefix = "Run a deep, multi-agent"
+zh = "运行云端深度审查"
+detail = "/code-review ultra 别名，在云端沙箱启动多 Agent 深度审查"
+usage = "/ultrareview [PR|分支]"
+
+[[entries]]
+en = "/security-review"
+en_desc_prefix = "Analyze the changes"
+zh = "扫描分支安全漏洞"
+detail = "对比默认分支分析当前 Diff，排查注入、鉴权与数据泄露风险"
+usage = "/security-review"
+
+[[entries]]
+en = "/simplify"
+en_desc_prefix = "Review the changed code"
+zh = "审查代码简化与清理"
+detail = "并行检查复用、抽象与效率问题并自动整理，不替代缺陷审查"
+usage = "/simplify [目标]"
+
+[[entries]]
+en = "/run"
+en_desc_prefix = "Launch and drive your project"
+zh = "启动并操作项目应用"
+detail = "实际运行并驱动项目应用以验证改动效果，而不局限于单元测试"
+usage = "/run"
+
+[[entries]]
+en = "/verify"
+en_desc_prefix = "Confirm a code change"
+zh = "构建运行验证改动"
+detail = "通过构建启动应用并观察实际结果，确认代码修改符合预期"
+usage = "/verify"
+
+[[entries]]
+en = "/run-skill-generator"
+en_desc_prefix = "Teach /run and /verify"
+zh = "生成应用运行技能"
+detail = "编写项目专属 Skill，教会 /run 和 /verify 构建并驱动应用"
+usage = "/run-skill-generator"
+
+[[entries]]
+en = "/ship"
+en_desc_prefix = "Commit and push your work"
+zh = "提交推送并托管 PR"
+detail = "提交推送改动、开 PR 并审查，持续跟进评审意见与 CI 修复"
+usage = "/ship [级别] [PR]"
+
+[[entries]]
+en = "/steward"
+en_desc_prefix = "Watch your open GitHub"
+zh = "托管监听已有 PR"
+detail = "跳过前置审查，直接监听当前 PR 的评审反馈与失败检查并修复"
+usage = "/steward [PR]"
+
+[[entries]]
+en = "/autofix-pr"
+en_desc_prefix = "Spawn a cloud session"
+zh = "云端自动修复 PR"
+detail = "启动云端会话监听当前 PR，遇 CI 失败或评审评论自动推修复"
+usage = "/autofix-pr [提示词]"
+
+# ==============================================================================
+# 5. 项目初始化、记忆与配置（Project, Memory & Config）
+# ==============================================================================
+
+[[entries]]
+en = "/init"
+en_desc_prefix = "Initialize project with"
+zh = "初始化 CLAUDE.md"
+detail = "分析项目生成 CLAUDE.md 指南，支持交互配置或迁移旧配置"
+usage = "/init"
+
+[[entries]]
+en = "/memory"
+en_desc_prefix = "Edit CLAUDE.md files"
+zh = "管理项目与自动记忆"
+detail = "编辑 CLAUDE.md 文件，开关自动记忆并查看已保存的记忆条目"
+usage = "/memory"
+
+[[entries]]
+en = "/add-dir"
+en_desc_prefix = "Add a working directory"
+zh = "添加额外工作目录"
+detail = "向当前会话追加工作目录授权文件读写，支持 Tab 路径补全"
+usage = "/add-dir <路径>"
+
+[[entries]]
+en = "/cd"
+en_desc_prefix = "Move this session"
+zh = "切换会话工作目录"
+detail = "将会话移动到新的工作目录并保留对话，支持 Tab 路径补全"
+usage = "/cd <路径>"
+
+[[entries]]
+en = "/config"
+en_desc_prefix = "Open the Settings interface"
+zh = "打开设置或修改配置"
+detail = "打开交互式设置面板调整偏好，或传 key=value 直接改配置"
+usage = "/config [key=value]"
+
+[[entries]]
+en = "/update-config"
+en_desc_prefix = "Describe a settings change"
+zh = "自然语言更新配置"
+detail = "描述权限、变量或 Hook 需求，由 Claude 改 settings.json"
+usage = "/update-config [需求]"
+
+[[entries]]
+en = "/hooks"
+en_desc_prefix = "View hook configurations"
+zh = "查看 Hook 钩子配置"
+detail = "打开 Hook 配置菜单，查看当前生效的生命周期钩子规则"
+usage = "/hooks"
+
+[[entries]]
+en = "/keybindings"
+en_desc_prefix = "Open your keyboard shortcuts"
+zh = "打开快捷键配置文件"
+usage = "/keybindings"
+
+[[entries]]
+en = "/import"
+en_desc_prefix = "Bring configuration from"
+zh = "迁移外部代理配置"
+detail = "从 Codex、Gemini CLI 或 Cursor 导入指令、MCP 与 Skill"
+usage = "/import [来源] [--yes]"
+
+[[entries]]
+en = "/skills"
+en_desc_prefix = "List available skills"
+zh = "查看并管理可用 Skill"
+detail = "列出并筛选 Skill，按 Token 排序或切换菜单与模型可见性"
+usage = "/skills"
+
+[[entries]]
+en = "/reload-skills"
+en_desc_prefix = "Re-scan skill and command"
+zh = "热重载 Skill 目录"
+detail = "重新扫描磁盘 Skill 与命令目录，无需重启即时生效新增改动"
+usage = "/reload-skills"
+
+[[entries]]
+en = "/skill-doctor"
+en_desc_prefix = "Show what each of your skills"
+zh = "诊断 Skill 占用频次"
+detail = "统计各 Skill 的 Token 开销与调用频次，找出可关闭的冗余项"
+usage = "/skill-doctor"
+
+[[entries]]
+en = "/plugin"
+en_desc_prefix = "Manage Claude Code plugins"
+zh = "管理 Claude 插件"
+detail = "打开插件菜单，或直接执行 list、install、enable、disable"
+usage = "/plugin [子命令]"
+
+[[entries]]
+en = "/reload-plugins"
+en_desc_prefix = "Reload all active plugins"
+zh = "热重载已启用插件"
+detail = "免重启重载活动插件，涉及 MCP 变更时可加 --force 强制刷新"
+usage = "/reload-plugins [--force]"
+
+[[entries]]
+en = "/plugin-authoring"
+en_desc_prefix = "Load the reference Claude works"
+zh = "加载插件 Mod 参考"
+detail = "加载内置插件的参考文档，指导 Claude 编写或调试 Mod 插件"
+usage = "/plugin-authoring"
+
+[[entries]]
+en = "/claude-api"
+en_desc_prefix = "Load Claude API and Managed"
+zh = "加载 Claude API 参考"
+detail = "按项目语言加载 Claude API 与 Managed Agents 文档参考"
+usage = "/claude-api [子命令]"
+
+# ==============================================================================
+# 6. 权限、安全与环境集成（Permissions, Security & Integrations）
+# ==============================================================================
+
+[[entries]]
+en = "/permissions"
+en_desc_prefix = "Manage allow, ask, and deny"
+zh = "管理工具权限规则"
+detail = "管理各工具的允许、询问与拒绝规则，以及自动模式拒绝记录"
+usage = "/permissions"
+
+[[entries]]
+en = "/fewer-permission-prompts"
+en_desc_prefix = "Scan your transcripts"
+zh = "生成只读白名单降噪"
+detail = "扫描历史常见只读 Bash 与 MCP 调用，写入白名单减少弹窗"
+usage = "/fewer-permission-prompts"
+
+[[entries]]
+en = "/auto-mode-setup"
+en_desc_prefix = "Draft autoMode.environment"
+zh = "配置自动模式环境"
+detail = "按项目与近期会话起草 autoMode.environment 规则并保存设置"
+usage = "/auto-mode-setup"
+
+[[entries]]
+en = "/claude-approvals"
+en_desc_prefix = "Edit, explain, or tune"
+zh = "调优审批策略分类器"
+detail = "编辑、解释或调优 Claude Approvals 策略文件与权限分类器"
+usage = "/claude-approvals [需求]"
+
+[[entries]]
+en = "/sandbox"
+en_desc_prefix = "Toggle sandbox mode"
+zh = "开关隔离沙箱模式"
+detail = "在支持的平台开启或关闭沙箱模式，限制命令对系统的影响"
+usage = "/sandbox"
+
+[[entries]]
+en = "/mcp"
+en_desc_prefix = "Manage MCP server connections"
+zh = "管理 MCP 服务连接"
+detail = "打开 MCP 服务列表与 OAuth 鉴权，或直接重连、启停指定服务"
+usage = "/mcp [子命令] [服务]"
+
+[[entries]]
+en = "/ide"
+en_desc_prefix = "Manage IDE integrations"
+zh = "管理 IDE 集成状态"
+detail = "查看当前连接的 IDE 扩展状态并管理编辑器集成配置"
+usage = "/ide"
+
+[[entries]]
+en = "/chrome"
+en_desc_prefix = "Configure Claude in Chrome"
+zh = "配置 Chrome 扩展集成"
+usage = "/chrome"
+
+[[entries]]
+en = "/claude-in-chrome"
+en_desc_prefix = "Have Claude carry out a task"
+zh = "调用 Chrome 执行任务"
+detail = "通过 Claude in Chrome 在浏览器测页面、填表单或读日志"
+usage = "/claude-in-chrome [任务]"
+
+[[entries]]
+en = "/install-github-app"
+en_desc_prefix = "Install the Claude GitHub App"
+zh = "安装 GitHub App 集成"
+detail = "为 GitHub 仓库装 Claude App，可配置 Actions 与密钥"
+usage = "/install-github-app"
+
+[[entries]]
+en = "/install-slack-app"
+en_desc_prefix = "Install the Claude Slack app"
+zh = "安装 Slack 应用集成"
+detail = "打开浏览器完成 OAuth 授权流程，安装 Claude Slack 应用"
+usage = "/install-slack-app"
+
+[[entries]]
+en = "/setup-bedrock"
+en_desc_prefix = "Configure Amazon Bedrock"
+zh = "配置 Amazon Bedrock"
+detail = "交互向导配置 Bedrock 鉴权、区域与模型（默认隐藏需全拼）"
+usage = "/setup-bedrock"
+
+[[entries]]
+en = "/setup-vertex"
+en_desc_prefix = "Configure Google Cloud"
+zh = "配置 Google Vertex"
+detail = "交互向导配置 Vertex 鉴权、项目与区域（默认隐藏需全拼）"
+usage = "/setup-vertex"
+
+[[entries]]
+en = "/web-setup"
+en_desc_prefix = "Connect your GitHub account"
+zh = "绑定云端 GitHub 凭据"
+detail = "复用本机 gh CLI 凭据连接 GitHub 账户，用于启动云端会话"
+usage = "/web-setup"
+
+# ==============================================================================
+# 7. 账号、计费与云端控制（Account, Billing & Cloud）
+# ==============================================================================
+
+[[entries]]
+en = "/login"
+en_desc_prefix = "Sign in to your Anthropic"
+zh = "登录 Anthropic 账户"
+usage = "/login"
+
+[[entries]]
+en = "/logout"
+en_desc_prefix = "Sign out from your Anthropic"
+zh = "注销当前账户登录"
+usage = "/logout"
+
+[[entries]]
+en = "/usage"
+en_desc_prefix = "Show session cost"
+zh = "查看费用与套餐用量"
+detail = "展示当前会话开销、套餐用量限制明细及活跃统计（同 /cost）"
+usage = "/usage（同 /cost）"
+
+[[entries]]
+en = "/cost"
+en_desc_prefix = "Show session cost"
+zh = "查看费用与套餐用量"
+detail = "/usage 的官方别名，显示当前会话开销、套餐限额与用量明细"
+usage = "/cost（同 /usage）"
+
+[[entries]]
+en = "/stats"
+en_desc_prefix = "Show session cost"
+zh = "查看用量活动统计"
+detail = "/usage 的官方别名，直接打开 Stats 选项卡查看活跃统计"
+usage = "/stats（同 /usage）"
+
+[[entries]]
+en = "/usage-credits"
+en_desc_prefix = "Configure usage credits"
+zh = "配置或申请使用额度"
+detail = "触及限额时打开计费页配置使用额度，或向团队管理员发起申请"
+usage = "/usage-credits"
+
+[[entries]]
+en = "/rate-limit-options"
+en_desc_prefix = "Show ways to keep working"
+zh = "查看限流后续方案"
+detail = "触发用量限制时选择重置后自动继续、购买使用额度或升级套餐"
+usage = "/rate-limit-options"
+
+[[entries]]
+en = "/upgrade"
+en_desc_prefix = "Open the upgrade page"
+zh = "打开套餐升级页面"
+detail = "在浏览器打开订阅升级页切换更高套餐，无浏览器环境输出链接"
+usage = "/upgrade"
+
+[[entries]]
+en = "/passes"
+en_desc_prefix = "Share a free week"
+zh = "分享免费体验通行证"
+detail = "向好友分享一周 Claude Code 免费体验（限符合条件账户）"
+usage = "/passes"
+
+[[entries]]
+en = "/privacy-settings"
+en_desc_prefix = "View and update your privacy"
+zh = "管理账号隐私设置"
+detail = "查看并更新隐私偏好，或获取 claude.ai 设置页（订阅专属）"
+usage = "/privacy-settings"
+
+[[entries]]
+en = "/remote-control"
+en_desc_prefix = "Make this session available"
+zh = "开启远程控制会话"
+detail = "将本地会话接入 claude.ai Remote Control，跨设备继续操作"
+usage = "/remote-control"
+
+[[entries]]
+en = "/remote-env"
+en_desc_prefix = "Choose the default cloud"
+zh = "选择默认云端环境"
+detail = "为从 CLI 启动的云端会话指定默认运行的云端环境配置"
+usage = "/remote-env"
+
+[[entries]]
+en = "/teleport"
+en_desc_prefix = "Pull a cloud session"
+zh = "拉取云端会话到本地"
+detail = "通过选择器将云端会话拉取到当前终端继续执行（需订阅）"
+usage = "/teleport（同 /tp）"
+
+[[entries]]
+en = "/desktop"
+en_desc_prefix = "Continue the current session"
+zh = "转到桌面应用继续"
+detail = "将会话交接至 Claude Code 桌面端继续（限 macOS/Win 订阅）"
+usage = "/desktop（同 /app）"
+
+[[entries]]
+en = "/mobile"
+en_desc_prefix = "Show QR code to download"
+zh = "显示移动应用二维码"
+detail = "展示下载 Claude 移动应用的二维码，方便手机端配合远程控制"
+usage = "/mobile"
+
+# ==============================================================================
+# 8. 内置 Artifact 与设计技能（Bundled Artifact & Design Skills）
+# ==============================================================================
+
+[[entries]]
+en = "/artifacts"
+en_desc_prefix = "List the artifacts you own"
+zh = "管理已有 Artifact"
+detail = "列出自有或共享 Artifact，支持附加会话、打开或复制链接"
+usage = "/artifacts"
+
+[[entries]]
+en = "/artifact-capabilities"
+en_desc_prefix = "Load the reference for the"
+zh = "加载 Artifact 能力"
+detail = "加载已发布 Artifact 的连接器、文件下载等运行时能力参考"
+usage = "/artifact-capabilities"
+
+[[entries]]
+en = "/artifact-diagramming"
+en_desc_prefix = "Load diagramming guidance"
+zh = "加载图表与 SVG 规范"
+detail = "加载在 Artifact 中绘制适配浅色与深色主题内联 SVG 的规范"
+usage = "/artifact-diagramming"
+
+[[entries]]
+en = "/dataviz"
+en_desc_prefix = "Design guidance for charts"
+zh = "加载数据可视化指南"
+detail = "按数据选图表、校验色盲安全与对比度，遵循无障碍可视化规范"
+usage = "/dataviz [需求]"
+
+[[entries]]
+en = "/design"
+en_desc_prefix = "Draft UI mockups"
+zh = "起草界面设计画布"
+detail = "生成可编辑 UI 画板 Artifact，支持 consent/revoke 授权"
+usage = "/design [简介|consent]"
+
+[[entries]]
+en = "/design-login"
+en_desc_prefix = "Authorize design-system access"
+zh = "授权登录设计系统"
+detail = "用 claude.ai 账户为 /design-sync 授权访问设计系统站点"
+usage = "/design-login"
+
+[[entries]]
+en = "/design-sync"
+en_desc_prefix = "Convert your repo's React"
+zh = "同步 React 设计系统"
+detail = "转换仓库 React 组件上传 Claude Design，以真实组件出图"
+usage = "/design-sync [名称]"
+
+[[entries]]
+en = "/slides"
+en_desc_prefix = "Make a new presentation"
+zh = "生成演示文稿幻灯片"
+detail = "按简介创建 Claude Slides 演示文稿 Artifact（需模板权限）"
+usage = "/slides [简介]"
+
+[[entries]]
+en = "/whiteboard"
+en_desc_prefix = "Make a new whiteboard"
+zh = "生成协作白板画布"
+detail = "按简介创建 Claude Whiteboards 白板 Artifact 梳理架构"
+usage = "/whiteboard [简介]"
+
+[[entries]]
+en = "/motion"
+en_desc_prefix = "Make a new animation"
+zh = "生成动态演示动画"
+detail = "按简介创建 Claude Motion 动画 Artifact（限桌面/云端）"
+usage = "/motion [简介]"
+
+# ==============================================================================
+# 9. 界面、诊断与反馈（UI, Diagnostics & Feedback）
+# ==============================================================================
+
+[[entries]]
+en = "/help"
+en_desc_prefix = "Show help and available"
+zh = "查看帮助与可用命令"
+usage = "/help"
+
+[[entries]]
+en = "/status"
+en_desc_prefix = "Open the Settings interface"
+zh = "查看版本与连接状态"
+detail = "打开 Status 页查版本、模型、账户及连接状态，回答中途可用"
+usage = "/status"
+
+[[entries]]
+en = "/doctor"
+en_desc_prefix = "Run a setup checkup"
+zh = "诊断环境与配置问题"
+detail = "检查安装、设置、扩展与 CLAUDE.md 并提议修复或审计"
+usage = "/doctor [prompt-audit]"
+
+[[entries]]
+en = "/debug"
+en_desc_prefix = "Enable debug logging"
+zh = "开启调试日志并排查"
+detail = "为当前会话开启调试日志并分析运行故障，可附带描述聚焦范围"
+usage = "/debug [问题描述]"
+
+[[entries]]
+en = "/heapdump"
+en_desc_prefix = "Write a JavaScript heap"
+zh = "导出内存堆快照诊断"
+detail = "生成 JS 堆快照与内存明细排查占用（默认隐藏，勿外传）"
+usage = "/heapdump"
+
+[[entries]]
+en = "/insights"
+en_desc_prefix = "Generate an HTML report"
+zh = "生成使用洞察报告"
+detail = "分析本机近期会话、项目分布与常见故障，输出本地 HTML 报告"
+usage = "/insights"
+
+[[entries]]
+en = "/team-onboarding"
+en_desc_prefix = "Generate a team onboarding"
+zh = "生成团队入门指南"
+detail = "汇总近 30 天命令与 MCP 习惯，生成供队友快速上手的指南"
+usage = "/team-onboarding"
+
+[[entries]]
+en = "/powerup"
+en_desc_prefix = "Discover Claude Code features"
+zh = "学习交互式入门课"
+detail = "通过带动画演示的互动短课快速上手 Claude Code 核心功能"
+usage = "/powerup"
+
+[[entries]]
+en = "/release-notes"
+en_desc_prefix = "View the changelog"
+zh = "查看版本更新日志"
+detail = "在版本选择器中查阅更新说明，输出仅显示在记录不占上下文"
+usage = "/release-notes"
+
+[[entries]]
+en = "/theme"
+en_desc_prefix = "Change the color theme"
+zh = "切换终端配色主题"
+detail = "在自动、浅色、深色、色盲友好、ANSI 及自定义主题间切换"
+usage = "/theme"
+
+[[entries]]
+en = "/color"
+en_desc_prefix = "Set the prompt bar color"
+zh = "设置提示栏边框颜色"
+detail = "自定义当前会话提示栏颜色以便区分多窗口，留空则随机选色"
+usage = "/color [颜色|default]"
+
+[[entries]]
+en = "/statusline"
+en_desc_prefix = "Configure Claude Code's status"
+zh = "配置自定义状态栏"
+detail = "描述需求定制状态栏，或不带参数按 Shell 提示符自动配置"
+usage = "/statusline"
+
+[[entries]]
+en = "/focus"
+en_desc_prefix = "Toggle the focus view"
+zh = "切换精简专注视图"
+detail = "全屏下仅显示末条提示、单行工具摘要与最终回复，减少干扰"
+usage = "/focus [on|off]"
+
+[[entries]]
+en = "/tui"
+en_desc_prefix = "Set the terminal UI renderer"
+zh = "切换 TUI 渲染模式"
+detail = "在无闪烁 fullscreen 与 classic 渲染器间切换并自动重启"
+usage = "/tui [classic|fullscreen]"
+
+[[entries]]
+en = "/scroll-speed"
+en_desc_prefix = "Adjust mouse wheel scroll"
+zh = "调节滚轮滚动速度"
+detail = "交互调整全屏渲染下的鼠标滚轮滚动速度（不含 JetBrains）"
+usage = "/scroll-speed"
+
+[[entries]]
+en = "/terminal-setup"
+en_desc_prefix = "Install a Shift+Enter"
+zh = "配置终端换行与剪贴板"
+detail = "配置常用终端 Shift+Enter 换行、关响铃或开 iTerm2 剪贴板"
+usage = "/terminal-setup"
+
+[[entries]]
+en = "/bug"
+en_desc_prefix = "Report a bug or share"
+zh = "报告 Bug 或分享对话"
+detail = "勾选附带的会话历史确认后报障，第三方接入则导出为本地包"
+usage = "/bug [说明]"
+
+[[entries]]
+en = "/feedback"
+en_desc_prefix = "Send product feedback"
+zh = "提交产品意见反馈"
+detail = "发送产品反馈或审阅 Claude 起草的反馈草稿，提交前需确认"
+usage = "/feedback [说明]"
+
+[[entries]]
+en = "/radio"
+en_desc_prefix = "Open Claude FM lo-fi"
+zh = "打开 Claude FM 电台"
+usage = "/radio"
+
+[[entries]]
+en = "/stickers"
+en_desc_prefix = "Check Claude Code sticker"
+zh = "查看官方贴纸供应"
+usage = "/stickers"
+
+# ==============================================================================
+# 10. 官方内置命令别名（Official Built-in Aliases）
+# ==============================================================================
+
+[[entries]]
+en = "/quit"
+en_desc_prefix = "Exit the CLI"
+zh = "退出当前 CLI 会话"
+usage = "/quit（同 /exit）"
+
+[[entries]]
+en = "/reset"
+en_desc_prefix = "Start a new conversation"
+zh = "清空对话开启新会话"
+detail = "/clear 的官方别名，清空上下文开启新对话并保留项目记忆"
+usage = "/reset（同 /clear）"
+
+[[entries]]
+en = "/new"
+en_desc_prefix = "Start a new conversation"
+zh = "清空对话开启新会话"
+detail = "/clear 的官方别名，以空上下文开始新任务并支持命名旧会话"
+usage = "/new（同 /clear）"
+
+[[entries]]
+en = "/settings"
+en_desc_prefix = "Open the Settings interface"
+zh = "打开设置或修改配置"
+detail = "/config 的官方别名，打开交互式设置面板或直接写入配置键值"
+usage = "/settings（同 /config）"
+
+[[entries]]
+en = "/bg"
+en_desc_prefix = "Detach the current session"
+zh = "转为后台 Agent 运行"
+detail = "/background 的简写别名，分离当前会话到后台运行并释放终端"
+usage = "/bg [提示词]"
+
+[[entries]]
+en = "/share"
+en_desc_prefix = "Report a bug or share"
+zh = "报告 Bug 或分享对话"
+detail = "/bug 的官方别名，选择附带的会话历史经确认后分享或报障"
+usage = "/share [说明]"
+
+[[entries]]
+en = "/app"
+en_desc_prefix = "Continue the current session"
+zh = "转到桌面应用继续"
+detail = "/desktop 的官方别名，将当前会话移交至 Claude Code 桌面端"
+usage = "/app（同 /desktop）"
+
+[[entries]]
+en = "/checkup"
+en_desc_prefix = "Run a setup checkup"
+zh = "诊断环境与配置问题"
+detail = "/doctor 的官方别名，检测安装、配置与 CLAUDE.md 问题"
+usage = "/checkup（同 /doctor）"
+
+[[entries]]
+en = "/peers"
+en_desc_prefix = "List the subagents"
+zh = "列出可通信 Agent"
+detail = "/list-agents 别名，列出可跨会话发消息的子代理与队友"
+usage = "/peers"
+
+[[entries]]
+en = "/proactive"
+en_desc_prefix = "Run a prompt repeatedly"
+zh = "按间隔循环执行提示"
+detail = "/loop 的官方别名，在会话打开期间按设定间隔重复执行提示词"
+usage = "/proactive [间隔] [提示]"
+
+[[entries]]
+en = "/ios"
+en_desc_prefix = "Show QR code to download"
+zh = "显示移动应用二维码"
+detail = "/mobile 的官方别名，展示下载 Claude 移动应用的二维码"
+usage = "/ios（同 /mobile）"
+
+[[entries]]
+en = "/android"
+en_desc_prefix = "Show QR code to download"
+zh = "显示移动应用二维码"
+detail = "/mobile 的官方别名，展示下载 Claude 移动应用的二维码"
+usage = "/android（同 /mobile）"
+
+[[entries]]
+en = "/allowed-tools"
+en_desc_prefix = "Manage allow, ask, and deny"
+zh = "管理工具权限规则"
+detail = "/permissions 别名，管理各工具的允许、询问与拒绝规则"
+usage = "/allowed-tools"
+
+[[entries]]
+en = "/rc"
+en_desc_prefix = "Make this session available"
+zh = "开启远程控制会话"
+detail = "/remote-control 简写，允许通过 claude.ai 远程接管会话"
+usage = "/rc（同 /remote-control）"
+
+[[entries]]
+en = "/update"
+en_desc_prefix = "Restart Claude Code"
+zh = "重启应用并恢复会话"
+detail = "/restart 的官方别名，重启 Claude Code 应用更新并续接会话"
+usage = "/update（同 /restart）"
+
+[[entries]]
+en = "/continue"
+en_desc_prefix = "Resume a conversation"
+zh = "恢复历史或后台会话"
+detail = "/resume 的官方别名，按 ID 或名称恢复对话或打开选择器"
+usage = "/continue [会话]"
+
+[[entries]]
+en = "/checkpoint"
+en_desc_prefix = "Rewind the conversation"
+zh = "回退对话或代码状态"
+detail = "/rewind 的官方别名，将对话或代码回滚至历史检查点"
+usage = "/checkpoint"
+
+[[entries]]
+en = "/undo"
+en_desc_prefix = "Rewind the conversation"
+zh = "回退对话或代码状态"
+detail = "/rewind 的官方别名，撤回并回滚对话历史或工作树代码改动"
+usage = "/undo（同 /rewind）"
+
+[[entries]]
+en = "/routines"
+en_desc_prefix = "Create, update, list, or run"
+zh = "管理云端定时任务"
+detail = "/schedule 的官方别名，创建、更新、列出或运行云端定时任务"
+usage = "/routines [描述]"
+
+[[entries]]
+en = "/bashes"
+en_desc_prefix = "View and manage background work"
+zh = "管理会话后台任务"
+detail = "/tasks 的官方别名，查看并管理当前会话的后台工作与子代理"
+usage = "/bashes（同 /tasks）"
+
+[[entries]]
+en = "/tp"
+en_desc_prefix = "Pull a cloud session"
+zh = "拉取云端会话到本地"
+detail = "/teleport 的简写别名，从云端拉取已有会话到当前终端继续"
+usage = "/tp（同 /teleport）"
+
+[[entries]]
+en = "/extra-usage"
+en_desc_prefix = "Configure usage credits"
+zh = "配置或申请使用额度"
+detail = "/usage-credits 的旧称，配置超额使用额度或向管理员申请"
+usage = "/extra-usage"

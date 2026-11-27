@@ -1273,35 +1273,76 @@ fn committed_host_dictionary_loads_cleanly_and_matches_real_tui_elements() {
     }
 }
 
-#[test]
-fn committed_agy_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
+fn assert_committed_agent_slash_menu(
+    dict_file: &str,
+    agent_kind: &str,
+    rows: &[(u16, &str)],
+    probes: &[(u16, u16, Option<&str>)],
+) {
     const SCREEN_WIDTH: u16 = 120;
-    let engine = load_committed_dicts("agy.toml");
+    let engine = load_committed_dicts(dict_file);
 
     let mut frame = ScreenFrame::new(SCREEN_WIDTH, 12);
-    frame.add_zone(Rect::new(0, 0, SCREEN_WIDTH, 12), MatchZone::agent("agy"));
+    frame.add_zone(Rect::new(0, 0, SCREEN_WIDTH, 12), MatchZone::agent(agent_kind));
+    for &(row, line) in rows {
+        frame.put_str(row, 0, line);
+    }
 
-    // Built-in slash command completion menu rows (hovering over description text hits continuous hotzone)
-    frame.put_str(0, 0, "  /add-dir   Add a directory path to the active workspace.");
-    frame.put_str(1, 0, "  /compact   Summarize the conversation so far into a checkpoint.");
-    frame.put_str(2, 0, "  /effort    Set or inspect the active model's reasoning effort level.");
-    frame.put_str(3, 0, "  /quit");
-    // User custom skill must NOT match
-    frame.put_str(4, 0, "  /my-custom-skill   Custom user skill description");
-
-    for (row, col, expected) in [
-        (0u16, 25u16, Some("/add-dir")),
-        (1u16, 30u16, Some("/compact")),
-        (2u16, 28u16, Some("/effort")),
-        (3u16, 4u16, Some("/quit")),
-        (4u16, 6u16, None),
-    ] {
+    for &(row, col, expected) in probes {
         let out = engine.evaluate_frame(&frame, col, row, SCREEN_WIDTH);
         assert_eq!(
             out.matched_key.as_deref(),
             expected,
-            "row {row} col {col} expected {expected:?}, got {:?}",
+            "{dict_file}: row {row} col {col} expected {expected:?}, got {:?}",
             out.matched_key
         );
     }
+}
+
+#[test]
+fn committed_agy_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
+    assert_committed_agent_slash_menu(
+        "agy.toml",
+        "agy",
+        &[
+            (0, "  /add-dir   Add a directory path to the active workspace."),
+            (1, "  /compact   Summarize the conversation so far into a checkpoint."),
+            (2, "  /effort    Set or inspect the active model's reasoning effort level."),
+            (3, "  /quit"),
+            // User custom skill must NOT match
+            (4, "  /my-custom-skill   Custom user skill description"),
+        ],
+        &[
+            (0, 25, Some("/add-dir")),
+            (1, 30, Some("/compact")),
+            (2, 28, Some("/effort")),
+            (3, 4, Some("/quit")),
+            (4, 6, None),
+        ],
+    );
+}
+
+#[test]
+fn committed_claude_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
+    assert_committed_agent_slash_menu(
+        "claude.toml",
+        "claude",
+        &[
+            (0, "  /add-dir   Add a working directory for file access."),
+            (1, "  /compact   Free up context by summarizing the conversation so far."),
+            (2, "  /effort    Set the effort level: low to xhigh, max, or auto."),
+            (3, "  /quit"),
+            // Removed commands and user custom skills must NOT match
+            (4, "  /my-custom-skill   Custom user skill description"),
+            (5, "  /vim               Removed command"),
+        ],
+        &[
+            (0, 25, Some("/add-dir")),
+            (1, 30, Some("/compact")),
+            (2, 28, Some("/effort")),
+            (3, 4, Some("/quit")),
+            (4, 6, None),
+            (5, 4, None),
+        ],
+    );
 }
