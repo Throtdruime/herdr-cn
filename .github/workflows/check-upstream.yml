@@ -1,0 +1,42 @@
+name: Check Upstream Dictionaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Comma-separated sources to inspect (herdr,agy,claude,codex)"
+        required: false
+        default: "herdr,agy,claude,codex"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check-upstream:
+    name: Inspect Upstream Sources vs Local Dictionaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout herdr-cn
+        uses: actions/checkout@v4
+
+      - name: Run decoupled upstream dictionary inspection
+        shell: bash
+        env:
+          SOURCES: ${{ inputs.sources || 'herdr,agy,claude,codex' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check_upstream.py \
+            --dicts-dir dicts \
+            --sources "$SOURCES" \
+            --output upstream-report.md
+
+      - name: Publish inspection report to Job Summary
+        shell: bash
+        run: cat upstream-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload upstream inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-dictionary-report
+          path: upstream-report.md

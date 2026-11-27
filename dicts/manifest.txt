@@ -1,0 +1,5 @@
+# herdr-cn external dictionary manifest (one filename per line)
+host.toml
+agy.toml
+claude.toml
+codex.toml

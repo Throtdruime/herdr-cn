@@ -1,0 +1,192 @@
+name: Build & Release herdr-cn
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_version:
+        description: "Upstream herdr release tag (e.g. v0.9.5)"
+        required: true
+        default: "v0.9.5"
+        type: string
+      cn_rev:
+        description: "Custom herdr-cn revision identifier (appended as -cn.<rev>)"
+        required: true
+        default: "1"
+        type: string
+      publish_release:
+        description: "Publish GitHub Release with fixed-name artifacts"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  RUST_TOOLCHAIN_VERSION: "1.96.1"
+  ZIG_VERSION: "0.16.0"
+  TARGET_TRIPLE: "x86_64-unknown-linux-musl"
+  LIBGHOSTTY_VT_OPTIMIZE: "ReleaseFast"
+  LIBGHOSTTY_VT_SIMD: "true"
+
+jobs:
+  build-and-release:
+    name: Gate, Build (Linux x64 musl) & Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout herdr-cn
+        uses: actions/checkout@v4
+
+      - name: Validate workflow inputs
+        shell: bash
+        env:
+          UPSTREAM_VERSION: ${{ inputs.upstream_version }}
+          CN_REV: ${{ inputs.cn_rev }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$UPSTREAM_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]; then
+            echo "error: invalid upstream_version: $UPSTREAM_VERSION" >&2
+            exit 1
+          fi
+          if [[ ! "$CN_REV" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "error: invalid cn_rev: $CN_REV" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=${UPSTREAM_VERSION}-cn.${CN_REV}" >> "$GITHUB_ENV"
+
+      - name: Run dictionary static gate, manifest check & Python tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_dicts.py dicts
+          python3 -c '
+          from pathlib import Path
+          manifest = [
+              line.strip()
+              for line in Path("dicts/manifest.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.strip().startswith("#")
+          ]
+          actual = sorted(p.name for p in Path("dicts").glob("*.toml"))
+          assert sorted(manifest) == actual, f"manifest mismatch: {manifest} vs {actual}"
+          '
+          python3 -m unittest discover -s tests -v
+
+      - name: Clone Upstream Release source snapshot
+        shell: bash
+        env:
+          UPSTREAM_VERSION: ${{ inputs.upstream_version }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$UPSTREAM_VERSION" https://github.com/herdrdev/herdr.git upstream-herdr
+
+      - name: Run strict Drift gate & Hook Anchor injection (pre-compile)
+        shell: bash
+        env:
+          CN_REV: ${{ inputs.cn_rev }}
+        run: |
+          set -euo pipefail
+          python3 scripts/inject_upstream.py \
+            --upstream-dir upstream-herdr \
+            --dicts-dir dicts \
+            --cn-rev "$CN_REV"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
+          targets: ${{ env.TARGET_TRIPLE }}
+
+      - name: Run hover_cn Rust test suite
+        shell: bash
+        run: cargo test --locked
+
+      - name: Install Zig
+        uses: vercel-labs/setup-zig@v1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Install Linux musl build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build musl-tools
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream-herdr -> target
+          key: herdr-cn-${{ env.TARGET_TRIPLE }}-${{ inputs.upstream_version }}
+
+      - name: Build static Linux x64 binary
+        working-directory: upstream-herdr
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .zig-cache vendor/libghostty-vt/.zig-cache vendor/libghostty-vt/zig-out
+          cargo build --release --locked --target "$TARGET_TRIPLE"
+
+      - name: Package fixed-name release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage-bin
+          cp "upstream-herdr/target/${TARGET_TRIPLE}/release/herdr" stage-bin/herdr
+          chmod 755 stage-bin/herdr
+
+          tar -C stage-bin -czf dist/herdr-linux-x64.tar.gz herdr
+          mapfile -t DICT_FILES < <(grep -Ev '^\s*(#|$)' dicts/manifest.txt)
+          tar -C dicts -czf dist/dicts.tar.gz manifest.txt "${DICT_FILES[@]}"
+
+          (
+            cd dist
+            sha256sum herdr-linux-x64.tar.gz dicts.tar.gz > SHA256SUMS
+          )
+          ls -la dist/
+          cat dist/SHA256SUMS
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: herdr-cn-${{ env.RELEASE_TAG }}
+          path: |
+            dist/herdr-linux-x64.tar.gz
+            dist/dicts.tar.gz
+            dist/SHA256SUMS
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_VERSION: ${{ inputs.upstream_version }}
+          CN_REV: ${{ inputs.cn_rev }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<EOF
+          ## herdr-cn ${RELEASE_TAG}
+
+          - **Upstream Release**: \`herdrdev/herdr\` \`${UPSTREAM_VERSION}\`
+          - **Custom Revision**: \`-cn.${CN_REV}\`
+          - **Drift Gate**: Verified zero Drift across all Hook Anchors and Host Dictionary entries prior to compilation.
+
+          ### Release Assets
+          - \`herdr-linux-x64.tar.gz\` — Static Linux x64 (\`x86_64-unknown-linux-musl\`) \`herdr\` binary
+          - \`dicts.tar.gz\` — Offline dictionary bundle (\`manifest.txt\` + all external \`*.toml\` dictionaries)
+          - \`SHA256SUMS\` — SHA-256 checksums for all assets
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              dist/herdr-linux-x64.tar.gz \
+              dist/dicts.tar.gz \
+              dist/SHA256SUMS \
+              --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              dist/herdr-linux-x64.tar.gz \
+              dist/dicts.tar.gz \
+              dist/SHA256SUMS \
+              --title "herdr-cn ${RELEASE_TAG}" \
+              --notes "$NOTES"
+          fi
