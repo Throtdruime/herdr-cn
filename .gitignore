@@ -8,8 +8,28 @@ __pycache__/
 # Rust / Cargo
 /target/
 
-# Build & temporary artifacts
+# Build, release & temporary artifacts
 /build/
 /dist/
+/upstream/
+/herdr-upstream/
 *.tar.gz
+SHA256SUMS
+*.orig
+*.bak
+*.tmp
+
+# Local planning, issue tracker & internal docs
+scratch/
+.scratch/
+/docs/
+
+# Secrets & environment
+.env
+.env.*
+
+# OS & editor
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
