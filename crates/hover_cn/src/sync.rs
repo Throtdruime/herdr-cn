@@ -5,8 +5,10 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::config::{HoverConfig, trimmed_non_empty};
-use crate::dict::validate_dictionary_toml;
+use super::config::{
+    HoverConfig, default_config_path, default_dict_dir, trimmed_non_empty,
+};
+use super::dict::validate_dictionary_toml;
 
 pub const MANIFEST_FILENAME: &str = "manifest.txt";
 
@@ -120,6 +122,93 @@ pub fn run_sync_cli_with<F: RemoteFetcher>(
     let base_url =
         trimmed_non_empty(override_base_url).unwrap_or_else(|| config.effective_sync_base_url());
     sync_dictionaries_to_dir(base_url, dict_dir, fetcher)
+}
+
+const SYNC_DICTS_USAGE: &str = "usage: herdr sync-dicts [--url <base-url>]";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncCliOutput {
+    pub exit_code: i32,
+    pub message: String,
+}
+
+impl SyncCliOutput {
+    fn new(exit_code: i32, message: impl Into<String>) -> Self {
+        Self {
+            exit_code,
+            message: message.into(),
+        }
+    }
+}
+
+pub fn execute_sync_dicts_args(args: &[String]) -> i32 {
+    let fetcher = SystemHttpFetcher;
+    let config_path = default_config_path();
+    let dict_dir = default_dict_dir();
+    let output = execute_sync_dicts_args_with(args, &config_path, &dict_dir, &fetcher);
+    if output.exit_code == 0 {
+        println!("{}", output.message);
+    } else {
+        eprintln!("{}", output.message);
+    }
+    output.exit_code
+}
+
+pub fn execute_sync_dicts_args_with<F: RemoteFetcher>(
+    args: &[String],
+    config_path: &Path,
+    dict_dir: &Path,
+    fetcher: &F,
+) -> SyncCliOutput {
+    let mut override_url: Option<String> = None;
+    let mut idx = 0usize;
+    while idx < args.len() {
+        let arg = args[idx].as_str();
+        match arg {
+            "-h" | "--help" | "help" => {
+                return SyncCliOutput::new(
+                    0,
+                    format!(
+                        "{SYNC_DICTS_USAGE}\n\n从公开仓库（或 herdr-cn.toml 中的 sync_base_url）免鉴权同步中文悬停词典至本地缓存目录。"
+                    ),
+                );
+            }
+            "--url" => {
+                let Some(val) = args.get(idx + 1) else {
+                    return SyncCliOutput::new(
+                        2,
+                        format!("error: --url requires a value\n{SYNC_DICTS_USAGE}"),
+                    );
+                };
+                override_url = Some(val.clone());
+                idx += 2;
+            }
+            other if other.starts_with("--url=") => {
+                override_url = Some(other["--url=".len()..].to_string());
+                idx += 1;
+            }
+            other => {
+                return SyncCliOutput::new(
+                    2,
+                    format!("error: unknown sync-dicts option: {other}\n{SYNC_DICTS_USAGE}"),
+                );
+            }
+        }
+    }
+
+    match run_sync_cli_with(config_path, dict_dir, override_url.as_deref(), fetcher) {
+        Ok(report) => SyncCliOutput::new(
+            0,
+            format!(
+                "已从 {} 同步 {} 个词典文件（共 {} 条释义）至 {}",
+                report.base_url,
+                report.synced_files.len(),
+                report.entry_count,
+                dict_dir.display()
+            ),
+        ),
+        Err(err) => SyncCliOutput::new(1, err),
+    }
 }
 
 fn normalize_base_url(raw: &str) -> Result<String, String> {

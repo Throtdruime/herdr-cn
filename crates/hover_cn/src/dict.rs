@@ -106,7 +106,7 @@ pub fn load_dictionaries_from_dir(dict_dir: &Path) -> LoadedDictionaries {
 }
 
 fn sort_entries_longest_first(entries: &mut [HoverEntry]) {
-    entries.sort_by(|a, b| b.en_chars.len().cmp(&a.en_chars.len()));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.en_chars.len()));
 }
 
 fn has_newline(text: &str) -> bool {

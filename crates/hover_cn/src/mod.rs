@@ -6,17 +6,30 @@ mod width;
 use std::path::{Path, PathBuf};
 
 pub use config::{
-    CONFIG_FILENAME, DEFAULT_SYNC_BASE_URL, DEFAULT_SYNC_KEY, DEFAULT_TOGGLE_KEY, HoverConfig,
-    HoverMode, default_config_dir, default_config_path, default_dict_dir,
+    CN_REPO_RELEASES_URL, CONFIG_FILENAME, DEFAULT_SYNC_BASE_URL, DEFAULT_SYNC_KEY,
+    DEFAULT_TOGGLE_KEY, HoverConfig, HoverMode, default_config_dir, default_config_path,
+    default_dict_dir,
 };
 use dict::{AgentTarget, HoverEntry, LoadedDictionaries, load_dictionaries_from_dir};
 pub use sync::{
-    MANIFEST_FILENAME, RemoteFetcher, SyncReport, SystemHttpFetcher, run_sync_cli,
-    run_sync_cli_with, sync_dictionaries_to_dir,
+    MANIFEST_FILENAME, RemoteFetcher, SyncCliOutput, SyncReport, SystemHttpFetcher,
+    execute_sync_dicts_args, execute_sync_dicts_args_with, run_sync_cli, run_sync_cli_with,
+    sync_dictionaries_to_dir,
 };
 pub use width::{char_display_cols, display_width};
 
-const SEPARATOR: &str = " ｜ ";
+/// Returns the user-facing interception message for `herdr update` in herdr-cn builds.
+/// Returning `Option<String>` keeps upstream `self_update` free of dead-code warnings
+/// while deterministically blocking official binary overwrites at runtime.
+pub fn blocked_self_update_message() -> Option<String> {
+    Some(format!(
+        "self-update is disabled in herdr-cn to prevent overwriting with official English herdr.\n\
+         请前往定制公开仓库获取更新：{CN_REPO_RELEASES_URL}\n\
+         如需仅更新中文悬停词典，请运行：herdr sync-dicts"
+    ))
+}
+
+pub const HOVER_BAR_SEPARATOR: &str = " ｜ ";
 const ELLIPSIS: char = '…';
 const EMPTY_DICT_GUIDANCE_FULL: &str =
     "未检测到本地词典 ｜ 请执行词典同步或解压 dicts.tar.gz 至 ~/.config/herdr/dicts/";
@@ -314,11 +327,11 @@ impl HoverEngine {
     }
 
     pub fn matches_toggle_key(&self, key: &str) -> bool {
-        self.config.toggle_key == key
+        matches_configured_key(&self.config.toggle_key, key)
     }
 
     pub fn matches_sync_key(&self, key: &str) -> bool {
-        self.config.sync_key == key
+        matches_configured_key(&self.config.sync_key, key)
     }
 
     pub fn reload_dictionaries(&mut self) {
@@ -619,15 +632,35 @@ fn format_empty_dict_bar(bar_cols: u16) -> String {
     truncate_to_cols(EMPTY_DICT_GUIDANCE_SHORT, max_cols)
 }
 
+fn matches_configured_key(configured: &str, token: &str) -> bool {
+    let trimmed = configured.trim();
+    if trimmed == token {
+        return true;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("shift+")
+        .or_else(|| trimmed.strip_prefix("SHIFT+"))
+    {
+        let mut chars = rest.chars();
+        if let (Some(ch), None) = (chars.next(), chars.next()) {
+            return ch.to_ascii_uppercase().to_string() == token;
+        }
+    }
+    false
+}
+
 fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
     let max_cols = bar_cols as usize;
-    let head = format!("[{}]{}{}", entry.en, SEPARATOR, entry.zh);
+    let head = format!("[{}]{}{}", entry.en, HOVER_BAR_SEPARATOR, entry.zh);
 
     if !entry.usage.is_empty() {
         let with_usage = if entry.detail.is_empty() {
-            format!("{head}{SEPARATOR}{}", entry.usage)
+            format!("{head}{HOVER_BAR_SEPARATOR}{}", entry.usage)
         } else {
-            format!("{head}{SEPARATOR}{}{SEPARATOR}{}", entry.detail, entry.usage)
+            format!(
+                "{head}{HOVER_BAR_SEPARATOR}{}{HOVER_BAR_SEPARATOR}{}",
+                entry.detail, entry.usage
+            )
         };
         if display_width(&with_usage) <= max_cols {
             return with_usage;
@@ -635,7 +668,7 @@ fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
     }
 
     if !entry.detail.is_empty() {
-        let with_detail = format!("{head}{SEPARATOR}{}", entry.detail);
+        let with_detail = format!("{head}{HOVER_BAR_SEPARATOR}{}", entry.detail);
         if display_width(&with_detail) <= max_cols {
             return with_detail;
         }
@@ -644,7 +677,7 @@ fn format_hover_bar(entry: &HoverEntry, bar_cols: u16) -> String {
     truncate_to_cols(&head, max_cols)
 }
 
-fn truncate_to_cols(text: &str, max_cols: usize) -> String {
+pub fn truncate_to_cols(text: &str, max_cols: usize) -> String {
     if max_cols == 0 {
         return String::new();
     }

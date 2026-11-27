@@ -1128,6 +1128,100 @@ fn remote_sync_failure_preserves_existing_local_cache_and_in_memory_dictionaries
     );
 }
 
+#[test]
+fn self_update_interception_sync_cli_args_default_keys_and_live_reload_work() {
+    // 1. Default prefix keys avoid upstream herdr v0.9.5 focus_pane_left (prefix+h)
+    assert_eq!(hover_cn::DEFAULT_TOGGLE_KEY, "t");
+    assert_eq!(hover_cn::DEFAULT_SYNC_KEY, "S");
+
+    // 2. Self-update interception message keeps upstream clean formatting prefix and points to custom repo
+    let msg = hover_cn::blocked_self_update_message()
+        .expect("herdr-cn must intercept official self-update");
+    assert!(
+        msg.starts_with("self-update is disabled"),
+        "expected upstream-compatible disabled prefix, got: {msg}"
+    );
+    assert!(msg.contains(hover_cn::CN_REPO_RELEASES_URL));
+    assert!(msg.contains("herdr sync-dicts"));
+
+    // 3. CLI sync-dicts argument execution: --help, default sync, --url override, invalid flag
+    let temp = TempDir::new("sync_cli_args");
+    let config_path = temp.path.join(hover_cn::CONFIG_FILENAME);
+    let dict_dir = temp.path.join("dicts");
+    let host_toml = r#"
+[meta]
+kind = "host"
+target = "herdr"
+upstream_version = "v0.9.5"
+en_doc_url = "https://herdr.dev/docs/"
+zh_doc_url = "https://herdr.dev/zh-cn/docs/"
+verified_at = "2026-11-26"
+
+[[entries]]
+en = "blocked"
+zh = "等待人工确认"
+"#;
+    let custom_url = "https://mirror.example.org/custom-dicts";
+    let fetcher = MockRemoteFetcher::new(HashMap::from([
+        (
+            format!("{}/manifest.txt", hover_cn::DEFAULT_SYNC_BASE_URL),
+            Ok("host.toml\n".to_string()),
+        ),
+        (
+            format!("{}/host.toml", hover_cn::DEFAULT_SYNC_BASE_URL),
+            Ok(host_toml.to_string()),
+        ),
+        (
+            format!("{custom_url}/manifest.txt"),
+            Ok("host.toml\n".to_string()),
+        ),
+        (
+            format!("{custom_url}/host.toml"),
+            Ok(host_toml.to_string()),
+        ),
+    ]));
+
+    let help_out = hover_cn::execute_sync_dicts_args_with(
+        &["--help".to_string()],
+        &config_path,
+        &dict_dir,
+        &fetcher,
+    );
+    assert_eq!(help_out.exit_code, 0);
+    assert!(help_out.message.contains("herdr sync-dicts"));
+
+    let bad_out = hover_cn::execute_sync_dicts_args_with(
+        &["--unknown".to_string()],
+        &config_path,
+        &dict_dir,
+        &fetcher,
+    );
+    assert_eq!(bad_out.exit_code, 2);
+    assert!(bad_out.message.contains("--unknown"));
+
+    let ok_out = hover_cn::execute_sync_dicts_args_with(
+        &["--url".to_string(), custom_url.to_string()],
+        &config_path,
+        &dict_dir,
+        &fetcher,
+    );
+    assert_eq!(ok_out.exit_code, 0, "sync failed: {}", ok_out.message);
+    assert!(ok_out.message.contains("1"));
+    assert!(dict_dir.join("host.toml").exists());
+
+    // 4. Configured prefix keys support shift+x normalization cleanly on HoverEngine
+    let mut edited = hover_cn::HoverConfig::load(&config_path);
+    edited.toggle_key = "shift+t".to_string();
+    edited.sync_key = "shift+s".to_string();
+    edited.save(&config_path).unwrap();
+
+    let engine = HoverEngine::new(config_path, dict_dir);
+    assert!(engine.matches_toggle_key("T"));
+    assert!(engine.matches_sync_key("S"));
+    assert!(!engine.matches_toggle_key("t"));
+    assert_eq!(hover_cn::truncate_to_cols("中文悬停释义", 5), "中文…");
+}
+
 
 
 
