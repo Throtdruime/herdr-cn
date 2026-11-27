@@ -2116,3 +2116,80 @@ zh = "查看帮助列表"
     assert_eq!(out11.underline_span, None);
     assert_eq!(out11.bar_text, "悬停译文：宿主+代理");
 }
+
+#[test]
+fn menu_selection_and_full_row_hotzone_work_regardless_of_tui_description_wording() {
+    let engine = load_committed_dicts("agy.toml");
+    let bg_hi = hover_cn::CellStyle::default().with_bg(hover_cn::CellColor::Indexed(238));
+
+    // Real agy TUI menu descriptions differ from web docs wording (e.g. /clear, /codesearch, /compact)
+    let mut frame = ScreenFrame::new(110, 16);
+    frame.add_focused_zone(Rect::new(0, 0, 110, 15), MatchZone::agent("agy"));
+    frame.put_str(
+        5,
+        2,
+        "  /clear        Clear conversation and start a new one",
+    );
+    frame.put_str_styled(
+        6,
+        2,
+        "  /codesearch   Search code in the workspace (usage: /codesearch <query>)",
+        bg_hi,
+    );
+    frame.put_str(
+        7,
+        2,
+        "  /compact      Completely reworded future description text",
+    );
+    frame.put_str(
+        8,
+        2,
+        "  /my-skill     Custom user skill not in dictionary",
+    );
+
+    // 1. Keyboard Menu Selection Fallback hits /codesearch despite different TUI description wording
+    match engine.evaluate_focused_menu(&frame, 110) {
+        hover_cn::MenuSelection::Matched {
+            row,
+            command,
+            output,
+        } => {
+            assert_eq!(row, 6);
+            assert_eq!(command, "/codesearch");
+            assert!(output.bar_text.starts_with("[/codesearch] ｜ "));
+            assert_eq!(output.underline_span, None);
+        }
+        other => panic!("expected Matched(/codesearch), got: {other:?}"),
+    }
+
+    // 2. Mouse hovering over the description column of /compact still activates full-row hotzone
+    //    and underlines only `/compact`
+    let hover_desc = engine.evaluate_frame(&frame, 35, 7, 110);
+    assert_eq!(hover_desc.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        hover_desc.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 7,
+            start_col: 4,
+            end_col: 12,
+        })
+    );
+
+    // 3. Selecting a Skill row still returns Unmapped (never falls back to adjacent built-in)
+    let mut skill_frame = ScreenFrame::new(110, 16);
+    skill_frame.add_focused_zone(Rect::new(0, 0, 110, 15), MatchZone::agent("agy"));
+    skill_frame.put_str(5, 2, "  /clear        Clear conversation and start a new one");
+    skill_frame.put_str_styled(
+        6,
+        2,
+        "  /my-skill     Custom user skill not in dictionary",
+        bg_hi,
+    );
+    assert_eq!(
+        engine.evaluate_focused_menu(&skill_frame, 110),
+        hover_cn::MenuSelection::Unmapped {
+            row: 6,
+            command: "/my-skill".to_string(),
+        }
+    );
+}

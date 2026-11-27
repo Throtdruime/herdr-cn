@@ -1,7 +1,7 @@
 use super::dict::{HoverEntry, LoadedDictionaries};
 use super::{
     CellColor, CellStyle, FrameHoverOutput, MatchZone, ScreenFrame, StyledRowSlice,
-    find_menu_description_end, format_hover_bar, has_valid_boundaries, is_valid_menu_prefix,
+    find_menu_description_start, format_hover_bar, has_valid_boundaries, is_valid_menu_prefix,
     is_vertical_border_char,
 };
 
@@ -76,43 +76,10 @@ fn build_candidate<'a>(
     })
 }
 
-fn parse_builtin_candidate<'a>(
+fn parse_menu_candidate<'a>(
     slice: &StyledRowSlice,
     row: u16,
-    candidates: &'a [HoverEntry],
-) -> Option<MenuCandidate<'a>> {
-    for entry in candidates {
-        let needle = &entry.en_chars;
-        if needle.first() != Some(&'/')
-            || entry.en_desc_prefix_chars.is_empty()
-            || needle.len() > slice.chars.len()
-        {
-            continue;
-        }
-
-        for pos in 0..=(slice.chars.len() - needle.len()) {
-            let end = pos + needle.len();
-            if &slice.chars[pos..end] != needle.as_slice()
-                || !has_valid_boundaries(&slice.chars, pos, end, needle)
-            {
-                continue;
-            }
-            if find_menu_description_end(&slice.chars[end..], &entry.en_desc_prefix_chars).is_none()
-            {
-                continue;
-            }
-            if let Some(candidate) = build_candidate(slice, row, pos, CandidateKind::BuiltIn(entry))
-            {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn parse_unmapped_candidate<'a>(
-    slice: &StyledRowSlice,
-    row: u16,
+    entries: &'a [HoverEntry],
 ) -> Option<MenuCandidate<'a>> {
     for pos in 0..slice.chars.len() {
         if slice.chars[pos] != '/' {
@@ -134,28 +101,16 @@ fn parse_unmapped_candidate<'a>(
         }
 
         // Require whitespace followed by non-empty description text (excludes bare prompts like `> /com`).
-        let mut desc_idx = end;
-        let mut saw_ws = false;
-        let mut hit_border = false;
-        while desc_idx < slice.chars.len() {
-            let ch = slice.chars[desc_idx];
-            if ch.is_whitespace() {
-                saw_ws = true;
-                desc_idx += 1;
-            } else if is_vertical_border_char(ch) {
-                hit_border = true;
-                break;
-            } else {
-                break;
-            }
-        }
-        if !saw_ws || hit_border || desc_idx >= slice.chars.len() {
+        if find_menu_description_start(&slice.chars[end..]).is_none() {
             continue;
         }
 
         let command: String = slice.chars[pos..end].iter().collect();
-        if let Some(candidate) = build_candidate(slice, row, pos, CandidateKind::Unmapped(command))
-        {
+        let kind = match entries.iter().find(|entry| entry.en == command) {
+            Some(entry) => CandidateKind::BuiltIn(entry),
+            None => CandidateKind::Unmapped(command),
+        };
+        if let Some(candidate) = build_candidate(slice, row, pos, kind) {
             return Some(candidate);
         }
     }
@@ -319,8 +274,7 @@ pub(crate) fn detect_focused_menu_selection(
 
     for row in start_row..end_row {
         let slice = frame.extract_zone_row_slice(row, focused_idx, start_col, end_col);
-        let parsed = parse_builtin_candidate(&slice, row, entries)
-            .or_else(|| parse_unmapped_candidate(&slice, row));
+        let parsed = parse_menu_candidate(&slice, row, entries);
 
         match parsed {
             Some(candidate) => {

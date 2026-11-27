@@ -20,7 +20,6 @@ impl AgentTarget {
 pub struct HoverEntry {
     pub en: String,
     pub en_chars: Vec<char>,
-    pub en_desc_prefix_chars: Vec<char>,
     pub zh: String,
     pub detail: String,
     pub usage: String,
@@ -215,7 +214,6 @@ fn parse_dictionary_toml(content: &str) -> Option<(DictKind, String, Vec<HoverEn
         let zh_raw = map.remove("zh").unwrap_or_default();
         let detail_raw = map.remove("detail").unwrap_or_default();
         let usage_raw = map.remove("usage").unwrap_or_default();
-        let desc_raw = map.remove("en_desc_prefix").unwrap_or_default();
 
         if en.is_empty() || en != en.trim() || has_newline(&en) {
             continue;
@@ -223,11 +221,7 @@ fn parse_dictionary_toml(content: &str) -> Option<(DictKind, String, Vec<HoverEn
         if kind == DictKind::Agent && !is_valid_slash_command(&en) {
             continue;
         }
-        if has_newline(&zh_raw)
-            || has_newline(&detail_raw)
-            || has_newline(&usage_raw)
-            || has_newline(&desc_raw)
-        {
+        if has_newline(&zh_raw) || has_newline(&detail_raw) || has_newline(&usage_raw) {
             continue;
         }
 
@@ -237,11 +231,9 @@ fn parse_dictionary_toml(content: &str) -> Option<(DictKind, String, Vec<HoverEn
         }
 
         let en_chars: Vec<char> = en.chars().collect();
-        let en_desc_prefix_chars: Vec<char> = desc_raw.trim().chars().collect();
         entries.push(HoverEntry {
             en,
             en_chars,
-            en_desc_prefix_chars,
             zh,
             detail: detail_raw.trim().to_string(),
             usage: usage_raw.trim().to_string(),

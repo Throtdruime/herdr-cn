@@ -804,29 +804,29 @@ pub(crate) fn is_valid_menu_prefix(prefix: &[char]) -> bool {
     true
 }
 
-fn is_menu_gap_char(ch: char) -> bool {
-    ch.is_whitespace() || matches!(ch, '-' | '─' | '—' | ':' | '·')
+fn is_menu_gap_separator(ch: char) -> bool {
+    matches!(ch, '-' | '─' | '—' | ':' | '·')
 }
 
-pub(crate) fn find_menu_description_end(after_cmd: &[char], desc_prefix: &[char]) -> Option<usize> {
-    if desc_prefix.is_empty() || after_cmd.len() <= desc_prefix.len() {
-        return None;
-    }
-    let mut gap_len = 0usize;
+pub(crate) fn find_menu_description_start(after_cmd: &[char]) -> Option<usize> {
+    let mut idx = 0usize;
     let mut saw_ws = false;
-    while gap_len + desc_prefix.len() <= after_cmd.len() {
-        if saw_ws && &after_cmd[gap_len..gap_len + desc_prefix.len()] == desc_prefix {
-            return Some(gap_len + desc_prefix.len());
-        }
-        let ch = after_cmd[gap_len];
+
+    while idx < after_cmd.len() {
+        let ch = after_cmd[idx];
         if ch.is_whitespace() {
             saw_ws = true;
-        } else if !is_menu_gap_char(ch) {
+            idx += 1;
+        } else if saw_ws && is_menu_gap_separator(ch) {
+            idx += 1;
+        } else if is_vertical_border_char(ch) {
             return None;
+        } else {
+            break;
         }
-        gap_len += 1;
     }
-    None
+
+    (saw_ws && idx < after_cmd.len()).then_some(idx)
 }
 
 fn try_menu_hotzone_cols(
@@ -835,7 +835,7 @@ fn try_menu_hotzone_cols(
     end: usize,
     entry: &HoverEntry,
 ) -> Option<(u16, u16)> {
-    if entry.en_chars.first() != Some(&'/') || entry.en_desc_prefix_chars.is_empty() {
+    if entry.en_chars.first() != Some(&'/') {
         return None;
     }
 
@@ -845,10 +845,10 @@ fn try_menu_hotzone_cols(
         return None;
     }
 
-    let desc_rel_end = find_menu_description_end(&slice.chars[end..], &entry.en_desc_prefix_chars)?;
-    let desc_end = end + desc_rel_end;
+    let desc_rel_start = find_menu_description_start(&slice.chars[end..])?;
+    let desc_start = end + desc_rel_start;
     let right_box_idx =
-        (desc_end..slice.chars.len()).find(|&i| is_vertical_border_char(slice.chars[i]));
+        (desc_start..slice.chars.len()).find(|&i| is_vertical_border_char(slice.chars[i]));
     let search_end = right_box_idx.unwrap_or(slice.chars.len());
 
     let start_col = match left_box_idx {
@@ -886,7 +886,7 @@ fn find_candidate_hit<'a>(
         if needle.is_empty() || needle.len() > slice.chars.len() {
             continue;
         }
-        if menu_only && (needle.first() != Some(&'/') || entry.en_desc_prefix_chars.is_empty()) {
+        if menu_only && needle.first() != Some(&'/') {
             continue;
         }
 
