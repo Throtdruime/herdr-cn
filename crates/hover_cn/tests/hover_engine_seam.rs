@@ -2192,4 +2192,35 @@ fn menu_selection_and_full_row_hotzone_work_regardless_of_tui_description_wordin
             command: "/my-skill".to_string(),
         }
     );
+
+    // 4. Chat transcript bullets (`• /thinking ...`, `- /thinking ...`) and wrapped inline-code lines
+    //    (`  /thinking [on|off] ...` with accent fg) must NOT trigger when no menu is open
+    let fg_cyan = hover_cn::CellStyle::default().with_fg(hover_cn::CellColor::Indexed(6));
+    let mut chat_only = ScreenFrame::new(110, 16);
+    chat_only.add_focused_zone(Rect::new(0, 0, 110, 15), MatchZone::agent("agy"));
+    chat_only.put_str_styled(2, 2, "• /thinking   controls live thinking display", fg_cyan);
+    chat_only.put_str_styled(4, 2, "- /thinking   persists showThinking setting", fg_cyan);
+    chat_only.put_str_styled(6, 2, "  /thinking [on|off] streams full thinking", fg_cyan);
+    assert_eq!(
+        engine.evaluate_focused_menu(&chat_only, 110),
+        hover_cn::MenuSelection::None
+    );
+
+    // 5. All-Skill visible menu page below a chat transcript mentioning `/thinking` MUST return Unmapped
+    //    and NEVER fall through upward into chat history above!
+    let mut all_skill_menu = ScreenFrame::new(110, 16);
+    all_skill_menu.add_focused_zone(Rect::new(0, 0, 110, 15), MatchZone::agent("agy"));
+    // Even if an earlier chat line had wide spacing and accent color:
+    all_skill_menu.put_str_styled(2, 2, "  /thinking   previously discussed command", fg_cyan);
+    // Active slash menu page at bottom containing ONLY Skills:
+    all_skill_menu.put_str(10, 2, "  /skill-alpha   First custom user skill");
+    all_skill_menu.put_str_styled(11, 2, "  /skill-beta    Second custom user skill", bg_hi);
+    all_skill_menu.put_str(12, 2, "  /skill-gamma   Third custom user skill");
+    assert_eq!(
+        engine.evaluate_focused_menu(&all_skill_menu, 110),
+        hover_cn::MenuSelection::Unmapped {
+            row: 11,
+            command: "/skill-beta".to_string(),
+        }
+    );
 }

@@ -1,8 +1,7 @@
 use super::dict::{HoverEntry, LoadedDictionaries};
 use super::{
     CellColor, CellStyle, FrameHoverOutput, MatchZone, ScreenFrame, StyledRowSlice,
-    find_menu_description_start, format_hover_bar, has_valid_boundaries, is_valid_menu_prefix,
-    is_vertical_border_char,
+    find_menu_description_start, format_hover_bar, has_valid_boundaries, is_vertical_border_char,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +28,7 @@ struct MenuCandidate<'a> {
     left_box_col: Option<u16>,
     cmd_start_col: u16,
     has_indicator: bool,
+    has_wide_gap: bool,
     cmd_style: CellStyle,
     base_bg: CellColor,
     kind: CandidateKind<'a>,
@@ -36,6 +36,24 @@ struct MenuCandidate<'a> {
 
 fn is_selection_indicator(ch: char) -> bool {
     matches!(ch, '❯' | '>' | '›' | '▸' | '▶')
+}
+
+fn is_valid_selection_menu_prefix(prefix: &[char]) -> (bool, bool) {
+    let mut indicator_count = 0usize;
+    for &ch in prefix {
+        if ch.is_whitespace() {
+            continue;
+        }
+        if is_selection_indicator(ch) {
+            indicator_count += 1;
+            if indicator_count > 1 {
+                return (false, false);
+            }
+        } else {
+            return (false, false);
+        }
+    }
+    (true, indicator_count == 1)
 }
 
 fn is_unmapped_cmd_char(ch: char) -> bool {
@@ -46,20 +64,18 @@ fn build_candidate<'a>(
     slice: &StyledRowSlice,
     row: u16,
     pos: usize,
+    has_wide_gap: bool,
     kind: CandidateKind<'a>,
 ) -> Option<MenuCandidate<'a>> {
     let left_box_idx = (0..pos)
         .rev()
         .find(|&i| is_vertical_border_char(slice.chars[i]));
     let prefix_start = left_box_idx.map(|i| i + 1).unwrap_or(0);
-    if !is_valid_menu_prefix(&slice.chars[prefix_start..pos]) {
+    let (prefix_ok, has_indicator) = is_valid_selection_menu_prefix(&slice.chars[prefix_start..pos]);
+    if !prefix_ok {
         return None;
     }
 
-    let has_indicator = slice.chars[prefix_start..pos]
-        .iter()
-        .copied()
-        .any(is_selection_indicator);
     let left_box_col = left_box_idx.map(|i| slice.char_start_col[i]);
     let base_bg = left_box_idx
         .map(|i| slice.styles[i].bg)
@@ -70,6 +86,7 @@ fn build_candidate<'a>(
         left_box_col,
         cmd_start_col: slice.char_start_col[pos],
         has_indicator,
+        has_wide_gap,
         cmd_style: slice.styles[pos],
         base_bg,
         kind,
@@ -101,16 +118,17 @@ fn parse_menu_candidate<'a>(
         }
 
         // Require whitespace followed by non-empty description text (excludes bare prompts like `> /com`).
-        if find_menu_description_start(&slice.chars[end..]).is_none() {
+        let Some(desc_rel_start) = find_menu_description_start(&slice.chars[end..]) else {
             continue;
-        }
+        };
+        let has_wide_gap = desc_rel_start >= 2;
 
         let command: String = slice.chars[pos..end].iter().collect();
         let kind = match entries.iter().find(|entry| entry.en == command) {
             Some(entry) => CandidateKind::BuiltIn(entry),
             None => CandidateKind::Unmapped(command),
         };
-        if let Some(candidate) = build_candidate(slice, row, pos, kind) {
+        if let Some(candidate) = build_candidate(slice, row, pos, has_wide_gap, kind) {
             return Some(candidate);
         }
     }
@@ -303,8 +321,11 @@ pub(crate) fn detect_focused_menu_selection(
         let has_builtin = block
             .iter()
             .any(|item| matches!(item.kind, CandidateKind::BuiltIn(_)));
-        if !has_builtin {
-            continue;
+        if block.len() == 1 {
+            let only = &block[0];
+            if !has_builtin || (only.left_box_col.is_none() && !only.has_wide_gap) {
+                continue;
+            }
         }
         let base_bg = resolve_block_base_bg(frame, focused_idx, start_row, end_row, &block);
         if let Some(sel_idx) = select_index_in_block(&block, base_bg) {
