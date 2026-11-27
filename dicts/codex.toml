@@ -208,7 +208,7 @@ usage = "/ide [选项]"
 en = "/app"
 en_desc_prefix = "continue this session in the Desktop app"
 zh = "转到桌面应用继续"
-detail = "将当前会话移交至 Codex 桌面端继续（限 macOS/Win）"
+detail = "将当前会话移交至 Codex 桌面端继续"
 usage = "/app"
 
 # ==============================================================================
@@ -394,8 +394,8 @@ usage = "/raw [选项]"
 [[entries]]
 en = "/tui"
 en_desc_prefix = "choose the TUI mode for the next launch"
-zh = "切换 TUI 启动模式"
-detail = "设置下次启动 Codex 时采用的终端界面渲染模式"
+zh = "设置下次 TUI 模式"
+detail = "选择下次启动 Codex 时使用的终端界面模式"
 usage = "/tui"
 
 [[entries]]
