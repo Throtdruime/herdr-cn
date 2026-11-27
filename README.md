@@ -26,9 +26,9 @@
 ```bash
 mkdir -p /tmp/herdr-cn-install && cd /tmp/herdr-cn-install
 
-curl -fsSLO https://github.com/herdr-cn/herdr-cn/releases/latest/download/herdr-linux-x64.tar.gz
-curl -fsSLO https://github.com/herdr-cn/herdr-cn/releases/latest/download/dicts.tar.gz
-curl -fsSLO https://github.com/herdr-cn/herdr-cn/releases/latest/download/SHA256SUMS
+curl -fsSLO https://github.com/Throtdruime/herdr-cn/releases/latest/download/herdr-linux-x64.tar.gz
+curl -fsSLO https://github.com/Throtdruime/herdr-cn/releases/latest/download/dicts.tar.gz
+curl -fsSLO https://github.com/Throtdruime/herdr-cn/releases/latest/download/SHA256SUMS
 
 sha256sum -c SHA256SUMS
 ```
@@ -113,7 +113,7 @@ toggle_key = "t"
 sync_key = "S"
 
 # 可选：自定义远端词典同步基础地址前缀（留空或注释则使用公开仓库默认地址）
-# sync_base_url = "https://raw.githubusercontent.com/herdr-cn/herdr-cn/main/dicts"
+# sync_base_url = "https://raw.githubusercontent.com/Throtdruime/herdr-cn/main/dicts"
 ```
 
 ---

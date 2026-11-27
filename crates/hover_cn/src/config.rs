@@ -6,8 +6,8 @@ pub const CONFIG_FILENAME: &str = "herdr-cn.toml";
 pub const DEFAULT_TOGGLE_KEY: &str = "t";
 pub const DEFAULT_SYNC_KEY: &str = "S";
 pub const DEFAULT_SYNC_BASE_URL: &str =
-    "https://raw.githubusercontent.com/herdr-cn/herdr-cn/main/dicts";
-pub const CN_REPO_RELEASES_URL: &str = "https://github.com/herdr-cn/herdr-cn/releases";
+    "https://raw.githubusercontent.com/Throtdruime/herdr-cn/main/dicts";
+pub const CN_REPO_RELEASES_URL: &str = "https://github.com/Throtdruime/herdr-cn/releases";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HoverMode {
