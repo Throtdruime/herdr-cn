@@ -1375,3 +1375,145 @@ fn committed_codex_dictionary_loads_cleanly_and_matches_builtin_slash_menu() {
         ],
     );
 }
+
+#[test]
+fn hover_underline_span_covers_only_exact_source_token_for_host_and_slash_menu_rows() {
+    let temp = TempDir::new("underline_span");
+    write_sample_dictionaries(&temp.path);
+    let mut engine = HoverEngine::load_from_dir(&temp.path);
+
+    let mut frame = ScreenFrame::new(110, 20);
+    frame.add_zone(Rect::new(30, 0, 80, 19), MatchZone::agent("agy"));
+
+    // Host sidebar entries (including wide CJK prefix before token)
+    frame.put_str(2, 2, "[New Worktree]");
+    frame.put_str(4, 2, "状态 [Blocked]");
+
+    // Bordered slash completion menu row inside agy pane (cols 30..110):
+    // col 33: '│', col 34: ' ', col 35: '❯', col 36: ' ', col 37..45: "/compact"
+    frame.put_str(
+        5,
+        33,
+        "│ ❯ /compact        Compact conversation history and free space │",
+    );
+
+    // Borderless slash completion menu row inside agy pane:
+    // col 34..42: "/compact"
+    frame.put_str(
+        8,
+        34,
+        "/compact          Compact conversation history quickly",
+    );
+
+    // Standalone (non-menu) slash command after CJK wide chars:
+    // col 34 + 10 ("提示词示例") + 1 (' ') = col 45..53: "/compact"
+    frame.put_str(10, 34, "提示词示例 /compact 保留重点");
+
+    // 1. Host entry: underline_span covers only "New Worktree" (cols 3..15), excluding '[' and ']'
+    let host_phrase = engine.evaluate_frame(&frame, 9, 2, 110);
+    assert_eq!(host_phrase.matched_key.as_deref(), Some("New Worktree"));
+    assert_eq!(
+        host_phrase.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 2,
+            start_col: 3,
+            end_col: 15,
+        })
+    );
+
+    // Host entry after wide CJK chars: col 2 + 4 ("状态") + 1 (' ') + 1 ('[') = col 8..15: "Blocked"
+    let host_wide = engine.evaluate_frame(&frame, 10, 4, 110);
+    assert_eq!(host_wide.matched_key.as_deref(), Some("Blocked"));
+    assert_eq!(
+        host_wide.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 4,
+            start_col: 8,
+            end_col: 15,
+        })
+    );
+
+    // 2. Bordered slash menu row: full-row hit_span (34..97), but underline_span is ONLY "/compact" (37..45)
+    let expected_bordered_underline = Some(hover_cn::HitSpan {
+        row: 5,
+        start_col: 37,
+        end_col: 45,
+    });
+    for col in 34..97 {
+        let hit = engine.evaluate_frame(&frame, col, 5, 110);
+        assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+        assert_eq!(
+            hit.hit_span,
+            Some(hover_cn::HitSpan {
+                row: 5,
+                start_col: 34,
+                end_col: 97,
+            })
+        );
+        assert_eq!(
+            hit.underline_span, expected_bordered_underline,
+            "bordered menu underline must stay on /compact token when hovering col {col}"
+        );
+    }
+
+    // 3. Borderless slash menu row: full-row hit_span (34..88), underline_span is ONLY "/compact" (34..42)
+    let expected_borderless_underline = Some(hover_cn::HitSpan {
+        row: 8,
+        start_col: 34,
+        end_col: 42,
+    });
+    for col in 34..88 {
+        let hit = engine.evaluate_frame(&frame, col, 8, 110);
+        assert_eq!(hit.matched_key.as_deref(), Some("/compact"));
+        assert_eq!(
+            hit.hit_span,
+            Some(hover_cn::HitSpan {
+                row: 8,
+                start_col: 34,
+                end_col: 88,
+            })
+        );
+        assert_eq!(
+            hit.underline_span, expected_borderless_underline,
+            "borderless menu underline must stay on /compact token when hovering col {col}"
+        );
+    }
+
+    // 4. Standalone slash command: underline_span == hit_span == cols 45..53
+    let standalone = engine.evaluate_frame(&frame, 48, 10, 110);
+    assert_eq!(standalone.matched_key.as_deref(), Some("/compact"));
+    assert_eq!(
+        standalone.underline_span,
+        Some(hover_cn::HitSpan {
+            row: 10,
+            start_col: 45,
+            end_col: 53,
+        })
+    );
+
+    // 5. Idle / zero-width / disabled mode / empty dict all return underline_span = None
+    assert_eq!(engine.evaluate_frame(&frame, 0, 0, 110).underline_span, None);
+    assert_eq!(engine.evaluate_frame(&frame, 9, 2, 0).underline_span, None);
+
+    engine
+        .set_mode(hover_cn::HoverMode::host_only())
+        .expect("set host_only");
+    assert_eq!(
+        engine.evaluate_frame(&frame, 60, 5, 110).underline_span,
+        None
+    );
+
+    engine
+        .set_mode(hover_cn::HoverMode::all_disabled())
+        .expect("set all_disabled");
+    assert_eq!(
+        engine.evaluate_frame(&frame, 9, 2, 110).underline_span,
+        None
+    );
+
+    let empty_engine = HoverEngine::load_from_dir(&temp.path.join("missing"));
+    assert_eq!(
+        empty_engine.evaluate_frame(&frame, 9, 2, 110).underline_span,
+        None
+    );
+}

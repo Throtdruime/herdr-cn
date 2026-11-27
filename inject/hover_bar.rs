@@ -7,6 +7,7 @@ pub(super) struct ClientHoverBar {
     pub(super) mouse_pos: Option<(u16, u16)>,
     cached_frame: Option<ScreenFrame>,
     last_rendered_text: String,
+    last_rendered_underline: Option<hover_cn::HitSpan>,
     transient_notice: Option<String>,
 }
 
@@ -17,6 +18,7 @@ impl ClientHoverBar {
             mouse_pos: None,
             cached_frame: None,
             last_rendered_text: String::new(),
+            last_rendered_underline: None,
             transient_notice: None,
         }
     }
@@ -28,21 +30,14 @@ impl ClientHoverBar {
     fn evaluate_current(&self, cols: u16) -> FrameHoverOutput {
         let bar_height = self.engine.bar_height();
         if bar_height == 0 {
-            return FrameHoverOutput {
-                bar_height: 0,
-                bar_text: String::new(),
-                hit_span: None,
-                matched_key: None,
-            };
+            return FrameHoverOutput::idle(0, String::new());
         }
 
         if let Some(notice) = self.transient_notice.as_deref() {
-            return FrameHoverOutput {
+            return FrameHoverOutput::idle(
                 bar_height,
-                bar_text: hover_cn::truncate_to_cols(notice, usize::from(cols)),
-                hit_span: None,
-                matched_key: None,
-            };
+                hover_cn::truncate_to_cols(notice, usize::from(cols)),
+            );
         }
 
         match (self.cached_frame.as_ref(), self.mouse_pos) {
@@ -56,6 +51,12 @@ impl ClientHoverBar {
                 self.engine.evaluate_frame(&empty, u16::MAX, u16::MAX, cols)
             }
         }
+    }
+
+    fn needs_repaint(&self, cols: u16) -> bool {
+        let next = self.evaluate_current(cols);
+        next.bar_text != self.last_rendered_text
+            || next.underline_span != self.last_rendered_underline
     }
 }
 
@@ -105,8 +106,7 @@ impl ClientShellState {
         if bar.engine.bar_height() == 0 || cols == 0 {
             return false;
         }
-        let next = bar.evaluate_current(cols);
-        next.bar_text != bar.last_rendered_text
+        bar.needs_repaint(cols)
     }
 
     pub(super) fn update_hover_bar_mouse(
@@ -132,8 +132,7 @@ impl ClientShellState {
         if cols == 0 {
             return;
         }
-        let next = bar.evaluate_current(cols);
-        if next.bar_text != bar.last_rendered_text {
+        if bar.needs_repaint(cols) {
             outcome.repaint = true;
         }
     }
@@ -221,17 +220,19 @@ impl ClientShellState {
         if bar.engine.bar_height() == 0 {
             return false;
         }
-        let Some((_, mouse_row)) = bar.mouse_pos else {
+        let hovered_row = bar.mouse_pos.map(|(_, row)| row);
+        let underlined_row = bar.last_rendered_underline.map(|span| span.row);
+        if hovered_row.is_none() && underlined_row.is_none() {
             return false;
-        };
+        }
         let Some((cols, rows)) = self.last_composed_size else {
             return false;
         };
         let pane_area = self.layout(cols, rows).pane_surface;
-        patch
-            .rows
-            .iter()
-            .any(|row| pane_area.y.saturating_add(row.y) == mouse_row)
+        patch.rows.iter().any(|row| {
+            let screen_y = pane_area.y.saturating_add(row.y);
+            hovered_row == Some(screen_y) || underlined_row == Some(screen_y)
+        })
     }
 
     pub(super) fn apply_hover_bar_surface_patch(
@@ -284,7 +285,7 @@ impl ClientShellState {
         mode_bar: Option<Rect>,
         overlay_area: Option<Rect>,
         include_panes: bool,
-        occlusion: Option<&mut crate::kitty_graphics::surface::Occlusion>,
+        mut occlusion: Option<&mut crate::kitty_graphics::surface::Occlusion>,
     ) {
         let cols = frame.width;
         let reserved = self.hover_bar_reserved_rows(total_rows);
@@ -292,6 +293,7 @@ impl ClientShellState {
             if let Some(bar) = self.hover_bar.as_mut() {
                 bar.cached_frame = None;
                 bar.last_rendered_text.clear();
+                bar.last_rendered_underline = None;
             }
             return;
         }
@@ -337,6 +339,10 @@ impl ClientShellState {
             bar.cached_frame = Some(screen);
             let output = bar.evaluate_current(cols);
             bar.last_rendered_text = output.bar_text.clone();
+            bar.last_rendered_underline = output.underline_span;
+            if let Some(span) = output.underline_span {
+                apply_hover_underline(frame, span, content_rows, occlusion.as_deref_mut());
+            }
             paint_hover_bar_row(
                 frame,
                 bar_y,
@@ -347,6 +353,34 @@ impl ClientShellState {
             if let Some(occ) = occlusion {
                 occ.cover(Rect::new(0, bar_y, cols, 1));
             }
+        }
+    }
+}
+
+fn apply_hover_underline(
+    frame: &mut FrameData,
+    span: hover_cn::HitSpan,
+    content_rows: u16,
+    occlusion: Option<&mut crate::kitty_graphics::surface::Occlusion>,
+) {
+    if span.row >= content_rows || span.row >= frame.height || frame.width == 0 {
+        return;
+    }
+    let start_col = span.start_col.min(frame.width);
+    let end_col = span.end_col.min(frame.width);
+    if start_col >= end_col {
+        return;
+    }
+    if let Some(occ) = occlusion {
+        occ.cover(
+            Rect::new(start_col, span.row, end_col - start_col, 1)
+                .intersection(Rect::new(0, 0, frame.width, content_rows)),
+        );
+    }
+    let row_start = usize::from(span.row) * usize::from(frame.width);
+    for col in start_col..end_col {
+        if let Some(cell) = frame.cells.get_mut(row_start + usize::from(col)) {
+            cell.modifier |= Modifier::UNDERLINED.bits();
         }
     }
 }
@@ -989,5 +1023,224 @@ zh = "查看帮助列表"
             "unexpected self_update error: {err}"
         );
         assert!(err.contains(hover_cn::CN_REPO_RELEASES_URL));
+    }
+
+    fn is_underlined(frame: &FrameData, row: u16, col: u16) -> bool {
+        let idx = usize::from(row) * usize::from(frame.width) + usize::from(col);
+        (frame.cells[idx].modifier & Modifier::UNDERLINED.bits()) != 0
+    }
+
+    fn underlined_cols(frame: &FrameData, row: u16) -> Vec<u16> {
+        (0..frame.width)
+            .filter(|&col| is_underlined(frame, row, col))
+            .collect()
+    }
+
+    #[test]
+    fn hover_underline_marks_exact_token_and_clears_on_leave_focus_lost_mode_toggle_and_patch() {
+        let tmp = TempDir::new("hover_underline");
+        let cfg_path = tmp.path.join(hover_cn::CONFIG_FILENAME);
+        let dict_dir = tmp.path.join("dicts");
+        write_test_dicts(&dict_dir);
+
+        let engine = HoverEngine::new(cfg_path, dict_dir);
+        let shell_config = ClientShellConfig::from_config(&Config::default()).with_hover_cn(engine);
+        let mut state = ClientShellState::new(shell_config);
+
+        state.set_snapshot(Box::new(test_snapshot(Some("agy"))));
+        state.set_pane_surface(test_surface(&[
+            "  /compact    Compact conversation history",
+            "  plain text line",
+            "  /compact    Compact conversation history",
+        ]));
+
+        let idle = state.compose(110, 24).expect("idle frame");
+        let sidebar_row0 = row_text(&idle.frame, 0);
+        let spaces_col = sidebar_row0.find("spaces").expect("sidebar spaces header") as u16;
+        let orig_spaces_fgs: Vec<u32> = (spaces_col..spaces_col + 6)
+            .map(|c| idle.frame.cells[usize::from(c)].fg)
+            .collect();
+        assert!(underlined_cols(&idle.frame, 0).is_empty());
+
+        // 1. Hovering host UI word "spaces" underlines ONLY "spaces" cells and preserves fg colors
+        let move_host = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: spaces_col + 1,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_host.repaint);
+        let host_frame = state.compose(110, 24).expect("host hover frame");
+        assert_eq!(
+            underlined_cols(&host_frame.frame, 0),
+            (spaces_col..spaces_col + 6).collect::<Vec<_>>()
+        );
+        let hovered_spaces_fgs: Vec<u32> = (spaces_col..spaces_col + 6)
+            .map(|c| host_frame.frame.cells[usize::from(c)].fg)
+            .collect();
+        assert_eq!(hovered_spaces_fgs, orig_spaces_fgs);
+
+        // 2. Hovering slash menu row on the English description underlines ONLY "/compact"
+        let pane_rect = state.hits.panes[0].inner_rect;
+        let move_menu = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 20,
+            row: pane_rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(move_menu.repaint);
+        let menu_frame = state.compose(110, 24).expect("menu hover frame");
+        assert!(row_text(&menu_frame.frame, 23).contains("[/compact] ｜ 压缩对话上下文"));
+        assert!(
+            underlined_cols(&menu_frame.frame, 0).is_empty(),
+            "old host underline must be cleared"
+        );
+        let expected_cmd_cols: Vec<u16> = (pane_rect.x + 2..pane_rect.x + 10).collect();
+        assert_eq!(
+            underlined_cols(&menu_frame.frame, pane_rect.y),
+            expected_cmd_cols,
+            "only /compact token should be underlined when hovering menu description"
+        );
+
+        // 3. Moving directly to another occurrence of the SAME token ("/compact" on row +2)
+        // keeps identical bar_text but MUST repaint and move underline to the new row.
+        let move_same_key = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 20,
+            row: pane_rect.y + 2,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(
+            move_same_key.repaint,
+            "moving between two occurrences of the same entry must repaint to move underline"
+        );
+        let moved_frame = state.compose(110, 24).expect("moved same-key frame");
+        assert!(underlined_cols(&moved_frame.frame, pane_rect.y).is_empty());
+        assert_eq!(
+            underlined_cols(&moved_frame.frame, pane_rect.y + 2),
+            expected_cmd_cols
+        );
+
+        // 4. Partial surface patch touching the underlined row must block fast-path so full compose
+        // keeps underline when token remains and clears it cleanly when token disappears.
+        let pane_desc = state
+            .pane_surface
+            .as_ref()
+            .expect("surface")
+            .panes[0]
+            .clone();
+        let still_compact_buf = Buffer::with_lines(["  /compact   Compact conversation history!"]);
+        let still_compact_cells: Vec<_> = (0..still_compact_buf.area.width)
+            .map(|c| crate::protocol::CellData::from_ratatui_cell(&still_compact_buf[(c, 0)]))
+            .collect();
+        let patch_same_row = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 1,
+            surface_revision: 2,
+            rows: vec![crate::protocol::PaneSurfacePatchRow {
+                x: 0,
+                y: 2,
+                cells: still_compact_cells,
+            }],
+            panes: vec![pane_desc.clone()],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_same_row),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(None)
+        ));
+        let repainted_still = state.compose(110, 24).expect("repainted after patch");
+        assert_eq!(
+            underlined_cols(&repainted_still.frame, pane_rect.y + 2),
+            expected_cmd_cols,
+            "underline must not be lost after patching the underlined row"
+        );
+
+        let cleared_buf = Buffer::with_lines(["  plain updated line without command      "]);
+        let cleared_cells: Vec<_> = (0..cleared_buf.area.width)
+            .map(|c| crate::protocol::CellData::from_ratatui_cell(&cleared_buf[(c, 0)]))
+            .collect();
+        let patch_clear_row = crate::protocol::PaneSurfacePatch {
+            boot_id: "boot-cn".into(),
+            projection_revision: 1,
+            base_surface_revision: 2,
+            surface_revision: 3,
+            rows: vec![crate::protocol::PaneSurfacePatchRow {
+                x: 0,
+                y: 2,
+                cells: cleared_cells,
+            }],
+            panes: vec![pane_desc],
+            cursor: None,
+        };
+        assert!(matches!(
+            state.apply_pane_surface_patch(patch_clear_row),
+            crate::client::shell::surface_patch::ClientPaneSurfacePatchOutcome::Applied(None)
+        ));
+        let repainted_cleared = state.compose(110, 24).expect("repainted after clear patch");
+        assert!(
+            underlined_cols(&repainted_cleared.frame, pane_rect.y + 2).is_empty(),
+            "no stale underline may remain when patched row no longer matches"
+        );
+
+        // 5. Re-hover row 0 `/compact`, then move mouse onto blank row -> clears underline
+        let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        let hovered_again = state.compose(110, 24).expect("re-hover frame");
+        assert_eq!(
+            underlined_cols(&hovered_again.frame, pane_rect.y),
+            expected_cmd_cols
+        );
+
+        let leave = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y + 1,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        assert!(leave.repaint);
+        let left_frame = state.compose(110, 24).expect("left frame");
+        assert!(underlined_cols(&left_frame.frame, pane_rect.y).is_empty());
+
+        // 6. OuterFocusLost while hovering -> repaints and clears underline
+        let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        let before_blur = state.compose(110, 24).expect("before blur");
+        assert_eq!(
+            underlined_cols(&before_blur.frame, pane_rect.y),
+            expected_cmd_cols
+        );
+        let blur = state.handle_raw_events(vec![RawInputEvent::OuterFocusLost]);
+        assert!(blur.repaint);
+        let blurred_frame = state.compose(110, 24).expect("blurred frame");
+        assert!(underlined_cols(&blurred_frame.frame, pane_rect.y).is_empty());
+
+        // 7. Toggling HoverMode (all_enabled -> host_only) while hovering agent command clears underline
+        let _ = state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: pane_rect.x + 5,
+            row: pane_rect.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+        let before_toggle = state.compose(110, 24).expect("before toggle");
+        assert_eq!(
+            underlined_cols(&before_toggle.frame, pane_rect.y),
+            expected_cmd_cols
+        );
+        let prefix = RawInputEvent::Key(TerminalKey::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+        let toggle = RawInputEvent::Key(TerminalKey::new(KeyCode::Char('t'), KeyModifiers::empty()));
+        let toggled = state.handle_raw_events(vec![prefix, toggle]);
+        assert!(toggled.repaint);
+        let after_toggle = state.compose(110, 24).expect("after toggle");
+        assert!(underlined_cols(&after_toggle.frame, pane_rect.y).is_empty());
     }
 }

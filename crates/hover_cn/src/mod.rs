@@ -260,7 +260,26 @@ pub struct FrameHoverOutput {
     pub bar_height: u16,
     pub bar_text: String,
     pub hit_span: Option<HitSpan>,
+    pub underline_span: Option<HitSpan>,
     pub matched_key: Option<String>,
+}
+
+impl FrameHoverOutput {
+    pub fn idle(bar_height: u16, bar_text: impl Into<String>) -> Self {
+        Self {
+            bar_height,
+            bar_text: bar_text.into(),
+            hit_span: None,
+            underline_span: None,
+            matched_key: None,
+        }
+    }
+}
+
+struct RowHit<'a> {
+    entry: &'a HoverEntry,
+    hit_span: HitSpan,
+    underline_span: HitSpan,
 }
 
 #[derive(Debug, Clone)]
@@ -372,38 +391,23 @@ impl HoverEngine {
     ) -> FrameHoverOutput {
         let mode = self.mode();
         if !mode.is_active() {
-            return FrameHoverOutput {
-                bar_height: 0,
-                bar_text: String::new(),
-                hit_span: None,
-                matched_key: None,
-            };
+            return FrameHoverOutput::idle(0, String::new());
         }
 
         let bar_height = mode.bar_height();
         if bar_cols == 0 {
-            return FrameHoverOutput {
-                bar_height,
-                bar_text: String::new(),
-                hit_span: None,
-                matched_key: None,
-            };
+            return FrameHoverOutput::idle(bar_height, String::new());
         }
 
         if !self.has_dictionaries() {
-            return FrameHoverOutput {
-                bar_height,
-                bar_text: format_empty_dict_bar(bar_cols),
-                hit_span: None,
-                matched_key: None,
-            };
+            return FrameHoverOutput::idle(bar_height, format_empty_dict_bar(bar_cols));
         }
 
-        let idle_output = || FrameHoverOutput {
-            bar_height,
-            bar_text: truncate_to_cols(mode.status_label(), bar_cols as usize),
-            hit_span: None,
-            matched_key: None,
+        let idle_output = || {
+            FrameHoverOutput::idle(
+                bar_height,
+                truncate_to_cols(mode.status_label(), bar_cols as usize),
+            )
         };
 
         if mouse_col >= frame.cols() || mouse_row >= frame.rows() {
@@ -426,12 +430,13 @@ impl HoverEngine {
         }
 
         let slice = frame.extract_row_slice(mouse_row, zone_start_col, zone_end_col);
-        if let Some((entry, span)) = match_row_slice(&slice, mouse_row, mouse_col, candidates) {
+        if let Some(hit) = match_row_slice(&slice, mouse_row, mouse_col, candidates) {
             return FrameHoverOutput {
                 bar_height,
-                bar_text: format_hover_bar(entry, bar_cols),
-                hit_span: Some(span),
-                matched_key: Some(entry.en.clone()),
+                bar_text: format_hover_bar(hit.entry, bar_cols),
+                hit_span: Some(hit.hit_span),
+                underline_span: Some(hit.underline_span),
+                matched_key: Some(hit.entry.en.clone()),
             };
         }
 
@@ -572,7 +577,7 @@ fn find_candidate_hit<'a>(
     mouse_col: u16,
     candidates: &'a [HoverEntry],
     menu_only: bool,
-) -> Option<(&'a HoverEntry, HitSpan)> {
+) -> Option<RowHit<'a>> {
     for entry in candidates {
         let needle = &entry.en_chars;
         if needle.is_empty() || needle.len() > slice.chars.len() {
@@ -589,21 +594,27 @@ fn find_candidate_hit<'a>(
             {
                 continue;
             }
+            let underline_span = HitSpan {
+                row,
+                start_col: slice.char_start_col[pos],
+                end_col: slice.char_end_col[end - 1],
+            };
             let span_cols = if menu_only {
                 try_menu_hotzone_cols(slice, pos, end, entry)
             } else {
-                Some((slice.char_start_col[pos], slice.char_end_col[end - 1]))
+                Some((underline_span.start_col, underline_span.end_col))
             };
             if let Some((start_col, end_col)) = span_cols {
                 if start_col <= mouse_col && mouse_col < end_col {
-                    return Some((
+                    return Some(RowHit {
                         entry,
-                        HitSpan {
+                        hit_span: HitSpan {
                             row,
                             start_col,
                             end_col,
                         },
-                    ));
+                        underline_span,
+                    });
                 }
             }
         }
@@ -616,7 +627,7 @@ fn match_row_slice<'a>(
     row: u16,
     mouse_col: u16,
     candidates: &'a [HoverEntry],
-) -> Option<(&'a HoverEntry, HitSpan)> {
+) -> Option<RowHit<'a>> {
     if slice.chars.is_empty() {
         return None;
     }
